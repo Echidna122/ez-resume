@@ -10,9 +10,34 @@ function escapeTex(s){return s.replace(/[\\{}$&#_%~^<>|“”’‘–—…•\
 function link(label,url){
 if(!/^(https?:\/\/|mailto:)[a-zA-Z0-9@./_?=+&:~-]+$/.test(url))return escapeTex(label)
 return R`\leavevmode\pdfstartlink attr{/Border [0 0 0]} user{/Subtype /Link /A << /S /URI /URI (\detokenize{${url}}) >>}${escapeTex(label)}\pdfendlink{}`}
-function rich(s){return s.split(/(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g).map((p,i)=>{if(i%2===0)return escapeTex(p)
-if(p[0]=='[')return link(...p.slice(1,-1).split(']('))
-return p.startsWith('**')?'\\textbf{'+escapeTex(p.slice(2,-2))+'}':'\\textit{'+escapeTex(p.slice(1,-1))+'}'}).join('')}
+// Store mixed formatting as text runs. Older Markdown fields still open visually.
+const runPrefix='\u001ez1:'
+function segments(value){
+ if(value.startsWith(runPrefix)){
+  try{
+   const spans=JSON.parse(value.slice(runPrefix.length))
+   if(Array.isArray(spans)&&spans.every(a=>Array.isArray(a)&&typeof a[0]==='string'&&Number.isInteger(a[1])&&typeof a[2]==='string'))return spans
+  }catch{}
+ }
+ return value.split(/(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g).map((v,i)=>{
+  if(!(i%2))return [v,0,'']
+  if(v[0]==='['){let pos=v.indexOf('](');return [v.slice(1,pos),0,v.slice(pos+2,-1)]}
+  return v.startsWith('**')?[v.slice(2,-2),1,'']:[v.slice(1,-1),2,'']
+ }).filter(a=>a[0])
+}
+function plainText(value){return segments(value).map(a=>a[0]).join('')}
+function rich(value){
+ return segments(value).map(([str,style,url])=>{
+  let out=(style&4)?str.split(/(\s+)/).map(w=>!w.trim()?' ':'\\ulineword{'+(url?link(w,url):escapeTex(w))+'}').join(''):url?link(str,url):escapeTex(str)
+  if(style&1)out='\\textbf{'+out+'}'
+  if(style&2)out='\\textit{'+out+'}'
+
+  return out
+ }).join('')
+}
+function visibleSections(data){
+ return data.sections.filter(s=>!s.hidden).map(({excluded,...s})=>({...s,items:s.items.filter((_,i)=>!excluded?.[i])})).filter(s=>s.items.length)
+}
 function latex(d){
 let [w,h]=d.paper==='A4'?[210,297]:[215.9,279.4],m=d.margin,modern=d.style==='Modern'
 let contact=(...keys)=>keys.filter(k=>d[k]).map(k=>['email','website','linkedin','github'].includes(k)?link(d[k],k==='email'?'mailto:'+d[k]:/^https?:/.test(d[k])?d[k]:'https://'+d[k]):escapeTex(d[k])).join(' \\enspace\\textbar{}\\enspace ')
@@ -38,6 +63,7 @@ let t=R`\documentclass{article}
 \textwidth=${w-2*m}mm \textheight=${h-2*m}mm
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
+\newcommand{\ulineword}[1]{\leavevmode\vtop{\hbox{#1}\kern1pt\hrule height .4pt}}
 \begin{document}
 \raggedright\null\par\vspace{-\baselineskip}
 \hyphenpenalty=10000
@@ -45,7 +71,7 @@ ${modern?'\\sffamily':''}
 \fontsize{${d.size}}{${d.size*(d.style==='Compact'?1.16:1.3)}} \selectfont
 ${heading}
 `
-for(let s of d.sections){
+for(let s of visibleSections(d)){
 if(s.hidden)continue
 t+=R`
 \vspace{${d.space}pt}

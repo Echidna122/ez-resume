@@ -8,13 +8,15 @@ let d=structuredClone(sample),open=-1,tab='Content',past=[],future=[],last='',st
 function validate(x){
 for(let k in sample)if(typeof x[k]!==typeof sample[k])throw Error()
 if(!Array.isArray(x.sections)||![9,10,11,12].includes(x.size)||![12,15,17,20,24].includes(x.margin)||![5,10,15].includes(x.space)||!['Letter','A4'].includes(x.paper)||!['Classic','Modern','Editorial','Compact'].includes(x.style))throw Error()
-for(let s of x.sections){if(!Object.hasOwn(types,s.type)||typeof s.title!=='string'||!Array.isArray(s.items))throw Error()
+for(let s of x.sections){if(s.excluded!=null&&(!Array.isArray(s.excluded)||s.excluded.length!==s.items.length||s.excluded.some(v=>typeof v!=='boolean')))throw Error()
+if(!Object.hasOwn(types,s.type)||typeof s.title!=='string'||!Array.isArray(s.items))throw Error()
 for(let a of s.items)if(!Array.isArray(a)||a.length!==(s.type==='Summary'?1:s.type==='Skills'?2:5)||!a.slice(0,4).every(v=>typeof v==='string')||a.length===5&&(!Array.isArray(a[4])||a[4].some(v=>typeof v!=='string')))throw Error()}
 if(x.photo!=null&&(typeof x.photo!=='string'||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(x.photo)||x.photo.length>650000))throw Error()
 if(x.side!=null&&!['Left','Right'].includes(x.side)||x.portraitSize!=null&&![19,24,29].includes(x.portraitSize))throw Error()
 return x}
 try{d=validate(JSON.parse(localStorage.getItem(key)))}catch{}
 function field(path,label,wide=false,placeholder='',lines=false){
+if(lines)return richField(path,label)
 let v=path.split('.').reduce((a,b)=>a[b],d)
 let mark=({name:'UserRound',email:'Mail',phone:'Phone',location:'MapPin',website:'Globe',linkedin:'Link2',github:'CodeXml'})[path]
 return '<label class="'+(wide?'wide':'')+'">'+label+(mark?'<span class=control>'+icon(mark):'')+(lines?'<textarea rows=3 data-path="'+path+'">'+esc(v)+'</textarea>':'<input data-path="'+path+'" placeholder="'+placeholder+'" value="'+esc(v)+'">')+(mark?'</span>':'')+'</label>'}
@@ -22,16 +24,16 @@ function select(k,label,opts,suffix=''){return '<label class=wide>'+label+'<sele
 const grip='<span class=grip title="Drag to reorder">'+icon('GripVertical')+'</span>'
 function card(s,i){
 let active=i===open,p='sections.'+i+'.',personal=i<0
-let h='<div class=card '+(personal?'':'draggable=true data-drag="s:'+i+'"')+'><div class=head>'+(personal?'':grip)+'<button class=grow data-act="open:'+i+'"><span class=icon>'+icon(personal?'UserRound':types[s.type])+'</span><span class=truncate>'+esc(personal?'Personal details':s.title||'Untitled')+'</span>'+(personal?'':s.hidden?icon('EyeOff'):'<span class=count>'+s.items.length+'</span>')+icon(active?'ChevronUp':'ChevronDown')+'</button></div>'
+let h='<div class=card '+(personal?'':'draggable=true data-drag="s:'+i+'"')+'><div class=head>'+(personal?'':grip)+'<button class=grow data-act="open:'+i+'"><span class=icon>'+icon(personal?'UserRound':types[s.type])+'</span><span class=truncate>'+esc(personal?'Personal details':s.title||'Untitled')+'</span>'+(personal?'':s.hidden?icon('EyeOff'):'<span class=count>'+s.items.filter((a,j)=>!s.excluded?.[j]).length+'</span>')+icon(active?'ChevronUp':'ChevronDown')+'</button></div>'
 if(!active)return h+'</div>'
 if(personal)return h+photoPanel()+'<div class=fields>'+field('name','Full name',true)+field('email','Email')+field('phone','Phone')+field('location','Location')+field('website','Website',false,'yourwebsite.com')+field('linkedin','LinkedIn')+field('github','GitHub')+'</div></div>'
 let skill=s.type==='Skills'
-h+='<div class=inner><div class=row><div class=grow>'+field(p+'title','Section title')+'</div>'+btn('up', 'ArrowUp','','','Move up')+btn('down','ArrowDown','','','Move down')+btn('hide',s.hidden?'EyeOff':'Eye','','','Toggle visibility')+btn('delete','Trash2','','danger','Remove section')+'</div><p class=tiny>Use **bold**, *italic* or [label](https://example.com).</p>'
+h+='<div class=inner><div class=row><div class=grow>'+field(p+'title','Section title')+'</div>'+btn('up', 'ArrowUp','','','Move up')+btn('down','ArrowDown','','','Move down')+btn('hide',s.hidden?'EyeOff':'Eye','','','Toggle visibility')+btn('delete','Trash2','','danger','Remove section')+'</div><p class=tiny>Use the eye to hide an entry from exports. JSON backups keep all entries.</p>'
 s.items.forEach((a,j)=>{
 let q=p+'items.'+j+'.',l=({Education:['Institution','Degree'],Experience:['Job title','Company'],Projects:['Project','Technologies'],Skills:['Category','Skills']})[s.type]||['Heading','Subheading']
 let folded=folds.get(a)??j>0
-h+='<div class="entry '+(folded?'folded':'')+'" draggable=true data-drag="e:'+j+'"><div class=row>'+grip+'<button class="fold grow" data-act="fold:'+j+'" aria-expanded="'+(!folded)+'">'+icon(folded?'ChevronRight':'ChevronDown')+'<strong>'+esc(a[0]||'Entry '+(j+1))+'</strong></button>'+btn('duplicate:'+j,'Copy','','','Duplicate entry')+btn('earlier:'+j,'ArrowUp','','','Move up')+btn('later:'+j,'ArrowDown','','','Move down')+btn('remove:'+j,'Trash2','','danger','Remove entry')+'</div><div class=fields>'+(s.type==='Summary'?field(q+0,'Paragraph',true,'',true):field(q+0,l[0],true)+field(q+1,l[1],true,'',skill))
-if(!skill&&s.type!=='Summary')h+=field(q+2,'Dates')+field(q+3,'Location')+a[4].map((v,k)=>bulletField(q,j,k)).join('')+btn('bullet:'+j,'Plus','Add bullet','link')
+h+='<div class="entry '+(folded?'folded ':'')+(s.excluded?.[j]?'omitted':'')+'" draggable=true data-drag="e:'+j+'"><div class=row>'+grip+'<button class="fold grow" data-act="fold:'+j+'" aria-expanded="'+(!folded)+'">'+icon(folded?'ChevronRight':'ChevronDown')+'<strong>'+esc(plainText(a[0])||'Entry '+(j+1))+'</strong></button>'+btn('visibility:'+j,s.excluded?.[j]?'EyeOff':'Eye','','visibility',s.excluded?.[j]?'Include in resume':'Hide from resume')+btn('duplicate:'+j,'Copy','','','Duplicate entry')+btn('earlier:'+j,'ArrowUp','','','Move up')+btn('later:'+j,'ArrowDown','','','Move down')+btn('remove:'+j,'Trash2','','danger','Remove entry')+'</div><div class=fields>'+(s.type==='Summary'?field(q+0,'Paragraph',true,'',true):field(q+0,l[0],true)+field(q+1,l[1],true,'',skill))
+if(!skill&&s.type!=='Summary')h+=dateField(q)+field(q+3,'Location')+a[4].map((v,k)=>bulletField(q,j,k)).join('')+btn('bullet:'+j,'Plus','Add bullet','link')
 h+='</div></div>'})
 return h+btn('entry','Plus','Add entry','add')+'</div></div>'}
 function paint(){
@@ -48,20 +50,20 @@ if(redraw)paint()
 $('#undo').disabled=!past.length;$('#redo').disabled=!future.length
 try{localStorage.setItem(key,JSON.stringify(d));$('#saved').innerHTML=icon('CloudCheck')+'Saved locally'}catch{$('#saved').textContent='Use JSON to save'}
 schedule()}
-$('#form').oninput=e=>{let path=e.target.dataset.path;if(!path)return
-record(path);let ar=path.split('.'),k=ar.pop(),v=e.target.value
+$('#form').oninput=e=>{let target=e.target.closest('[data-path]');let path=target?.dataset.path;if(!path)return
+record(path);let ar=path.split('.'),k=ar.pop(),v=target.isContentEditable?readRich(target):target.value
 ar.reduce((a,b)=>a[b],d)[k]=typeof d[k]==='number'?Number(v):v
-if(path.endsWith('.0')&&path.split('.').length===5)document.querySelectorAll('.entry strong')[Number(path.split('.')[3])].textContent=v||'Entry '+(1+Number(path.split('.')[3]))
+if(path.endsWith('.0')&&path.split('.').length===5)document.querySelectorAll('.entry strong')[Number(path.split('.')[3])].textContent=plainText(v)||'Entry '+(1+Number(path.split('.')[3]))
 if(k==='title')document.querySelectorAll('.head .truncate')[open+1].textContent=v
 update(false)}
 function modal(title,body){dialog.innerHTML='<div class=row><h3 class=grow>'+title+'</h3>'+btn('close','X','','','Close')+'</div>'+body;dialog.showModal()}
-function download(content,ext,type){let a=document.createElement('a');a.download=(d.title||'Resume')+'.'+ext;a.href=URL.createObjectURL(new Blob([content],{type}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+function download(content,ext,type){let a=document.createElement('a');a.download=(ext==='pdf'?pdfName():(d.title||'Resume'))+'.'+ext;a.href=URL.createObjectURL(new Blob([content],{type}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 function move(list,i,j){if(j>=0&&j<list.length){list.splice(j,0,...list.splice(i,1));return j}return i}
 const empty=type=>type==='Summary'?['']:type==='Skills'?['','']:['','','','',['']]
 document.addEventListener('click',e=>{
 let b=e.target.closest('[data-act]');if(fitting)return;if(!b){if(e.target===dialog&&!fitting)dialog.close();return}
 let [a,x,y]=b.dataset.act.split(':'),j=Number(x),s=d.sections[open]
-if(a!=='applyPhoto')dialog.close()
+if(!['applyPhoto','applyDates','saveLink'].includes(a))dialog.close()
 if(waiting&&(a==='full'||a==='check'||a==='autoFit'||(a==='tab'&&x==='Check')))schedule(true)
 switch(a){
 case 'close':return
@@ -73,22 +75,19 @@ case 'reading':case 'preview':
 $('section').classList.toggle('textmode',a==='reading')
 document.querySelectorAll('.modes button').forEach(el=>el.classList.toggle('on',el.dataset.act===a))
 $('#scroll').scrollTop=0;resize();return
-case 'format':{
-let el=b.closest('.wide').querySelector('textarea'),lo=el.selectionStart,hi=el.selectionEnd
-let word=el.value.slice(lo,hi)||'text',mark=x==='bold'?'**':'*'
-let replacement=x==='link'?'['+word+'](https://example.com)':mark+word+mark
-el.setRangeText(replacement,lo,hi,'end');el.focus()
-let pos=x==='link'?lo+word.length+3:lo+mark.length
-el.setSelectionRange(pos,pos+(x==='link'?19:word.length))
-el.dispatchEvent(new Event('input',{bubbles:true}));return}
-
+case 'mark':return mark(b,x)
+case 'saveLink':return saveLink()
+case 'dates':return dates(b)
+case 'applyDates':return applyDates()
+case 'privacy':return privacy()
 case 'tab':tab=x;paint();$('#form').scrollTop=0;return
 case 'open':open=open===j?-2:j;paint();if(open===j)document.querySelectorAll('.card')[j+1].scrollIntoView({block:'start'});return
 case 'full':document.body.classList.toggle('full');$('.mobile').innerHTML=icon(document.body.classList.contains('full')?'SquarePen':'Eye');resize();return
 case 'fit':case 'plus':case 'minus':case 'reset':zoom=a==='fit'?0:a==='reset'?1:Math.max(.5,Math.min(2,(zoom||1)+(a==='plus'?.1:-.1)));resize();return
 case 'file':return modal('Resume file',btn('library','Files','My resumes')+btn('check','ListChecks','Review resume')+btn('theme','Moon','Toggle dark mode')+btn('texImport','FileCode','Import LaTeX')+'<div class=mobileHistory>'+btn('undo','Undo2','Undo')+btn('redo','Redo2','Redo')+'</div>'+btn('blank','FilePlus2','Start blank')+btn('sample','RotateCcw','Restore example')+btn('import','Upload','Import JSON')+btn('json','FileJson','Save editable JSON')+btn('tex','CodeXml','Download LaTeX')+btn('rename','Pencil','Rename')+'<p class=tiny>Saved in this browser only. Save an editable JSON copy to keep a backup or switch devices.</p>')
 case 'rename':modal('Rename resume','<input id=newname maxlength=70 value="'+esc(d.title)+'"><div class=buttons>'+btn('saveName',null,'Save','primary')+'</div>');$('#newname').select();return
-case 'retry':return schedule(true)
+case 'locate':return locateProblem()
+case 'retry':stopCompiler();return schedule(true)
 case 'pdf':return savePDF()
 case 'json':return download(JSON.stringify(d,null,2),'json','application/json')
 case 'tex':return exportSource()
@@ -99,7 +98,8 @@ case 'undo':case 'redo':{let undo=a==='undo',list=undo?past:future;if(!list.leng
 record()
 switch(a){
 case 'style':d.style=x;break
-case 'duplicate':s.items.splice(j+1,0,structuredClone(s.items[j]));break
+case 'visibility':s.excluded??=s.items.map(()=>false);s.excluded[j]=!s.excluded[j];folds.set(s.items[j],s.excluded[j]);break
+case 'duplicate':s.excluded?.splice(j+1,0,false);s.items.splice(j+1,0,structuredClone(s.items[j]));break
 case 'rise':case 'fall':move(s.items[j][4],+y,+y+(a==='rise'?-1:1));break
 case 'saveName':d.title=$('#newname').value.trim()||'Resume';break
 case 'blank':case 'sample':if(!stash())return;d=structuredClone(sample);if(a==='blank'){for(let k of ['name','phone','email','website','github','linkedin','location'])d[k]='';d.sections=[];d.title='Untitled Resume'}open=-1;tab='Content';break
@@ -107,22 +107,22 @@ case 'new':open=d.sections.push({type:x,title:x,items:[empty(x)]})-1;break
 case 'delete':d.sections.splice(open,1);open=-2;break
 case 'hide':s.hidden=!s.hidden;break
 case 'up':case 'down':open=move(d.sections,open,open+(a==='up'?-1:1));break
-case 'earlier':case 'later':move(s.items,j,j+(a==='earlier'?-1:1));break
-case 'entry':s.items.push(empty(s.type));folds.set(s.items.at(-1),false);break
-case 'remove':s.items.splice(j,1);break
+case 'earlier':case 'later':moveItem(s,j,j+(a==='earlier'?-1:1));break
+case 'entry':s.excluded?.push(false);s.items.push(empty(s.type));folds.set(s.items.at(-1),false);break
+case 'remove':s.excluded?.splice(j,1);s.items.splice(j,1);break
 case 'bullet':s.items[j][4].push('');break
 case 'cut':s.items[j][4].splice(Number(y),1);break
 }
 update()
-if(a==='new'||a==='entry'||a==='bullet'){let el=a==='new'?$('.inner input'):a==='entry'?$('.entry:last-of-type input, .entry:last-of-type textarea'):Array.from(document.querySelectorAll('.entry')[j].querySelectorAll('textarea')).pop();el?.focus()}
+if(a==='new'||a==='entry'||a==='bullet'){let el=a==='new'?$('.inner input'):a==='entry'?$('.entry:last-of-type input, .entry:last-of-type .rich'):Array.from(document.querySelectorAll('.entry')[j].querySelectorAll('.rich')).pop();el?.focus()}
 })
 document.onkeydown=e=>{if(dialog.open){if(e.key==='Enter')$('#newname')?.nextElementSibling.firstElementChild.click();return}
-if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())&&!e.target.matches('input,textarea')){e.preventDefault();$(e.shiftKey||e.key==='y'?'#redo':'#undo').click()}}
+if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())&&!e.target.matches('input,textarea,[contenteditable]')){e.preventDefault();$(e.shiftKey||e.key==='y'?'#redo':'#undo').click()}}
 $('#import').onchange=async e=>{try{const next=validate(JSON.parse(await e.target.files[0].text()));if(!stash())return;record();d=next;open=-1;tab='Content';update()}catch{modal('Import failed','Choose a valid ez-resume or Folio JSON file.')}e.target.value=''}
-document.ondragstart=e=>{drag=e.target.dataset.drag;if(!drag)return;e.dataTransfer.setData('text/plain',drag)}
+document.ondragstart=e=>{if(e.target.closest('.rich')){e.preventDefault();return}drag=e.target.dataset.drag;if(!drag)return;e.dataTransfer.setData('text/plain',drag)}
 document.ondragover=e=>{if(!drag)return;let t=e.target.closest('[data-drag^="'+drag[0]+'"]');document.querySelectorAll('.drop').forEach(el=>el.classList.remove('drop'));if(t){e.preventDefault();t.classList.add('drop')}}
 document.ondragend=()=>{drag=null;$('.drop')?.classList.remove('drop')}
-document.ondrop=e=>{if(!drag||!$('.drop'))return;e.preventDefault();let i=+drag.slice(2),j=+$('.drop').dataset.drag.slice(2),s=d.sections[open];record();if(drag[0]==='s'){move(d.sections,i,j);open=s?d.sections.indexOf(s):open}else move(s.items,i,j);drag=null;update()}
+document.ondrop=e=>{if(!drag||!$('.drop'))return;e.preventDefault();let i=+drag.slice(2),j=+$('.drop').dataset.drag.slice(2),s=d.sections[open];record();if(drag[0]==='s'){move(d.sections,i,j);open=s?d.sections.indexOf(s):open}else moveItem(s,i,j);drag=null;update()}
 
 const blobURL=code=>URL.createObjectURL(new Blob([code],{type:'text/javascript'}))
 let worker,lib,timer,version=0,ratio=1.294,exampleActive=false,waiting=false,pendingPDF=false
@@ -138,7 +138,7 @@ function pdfLibrary(){
 function unavailable(reason){
  console.warn(reason)
  if(fitting){d=fitting.original;fitting=null;dialog.close();paint()}
- if(runtime){worker?.terminate();worker=null;lib=null}
+ stopCompiler();lib=null
  waiting=true;pendingPDF=false
  $('#status').textContent='Preview unavailable'
  $('#error').hidden=false
@@ -147,7 +147,7 @@ function unavailable(reason){
  $('.dot').style.background='#b04b34'
 }
 function compileCurrent(id){
- let archive
+ let archive,first=!worker
  try{
   if(!worker){
    worker=new Worker(runtime?runtime.compiler:blobURL(workerCode))
@@ -155,8 +155,8 @@ function compileCurrent(id){
    worker.onmessage=onResult
    if(runtime)archive={pack:new URL(runtime.pack,location.href).href,index:runtime.index}
   }
-  worker.postMessage({source:latex(d),assets,id,photo:d.noPhoto?null:d.photo,archive})
-  assets=null
+  armWatch(id,archive?45000:16000);worker.postMessage({source:latex(d),assets:first?assets:null,id,photo:d.noPhoto?null:d.photo,archive})
+  if(runtime)assets=null
  }catch(e){unavailable(e.message)}
 }
 function showExample(){
@@ -179,7 +179,7 @@ function showExample(){
 function savePDF(){
  if(exampleActive){
   const a=document.createElement('a')
-  a.href=runtime.sample.pdf;a.download=(d.title||'Resume')+'.pdf';a.click()
+  a.href=runtime.sample.pdf;a.download=pdfName()+'.pdf';a.click()
  }else if(waiting){pendingPDF=true;schedule(true)}
  else if(backup&&!$('#pdf').disabled)download(backup,'pdf','application/pdf')
 }
@@ -189,10 +189,11 @@ let base=Math.min(740,$('#scroll').clientWidth-($('#scroll').clientWidth<600?24:
 $('#pages').style.width=Math.max(0,base*scale)+'px';$('#percent').textContent=Math.round(scale*100)+'%'}
 new ResizeObserver(resize).observe($('section'))
 function schedule(force=false){
-clearTimeout(timer);let id=++version
+clearTimeout(timer);let id=++version;clearTimeout(watch)
 exampleActive=false;waiting=false
 $('#error').hidden=true
 if(!force)pendingPDF=false
+issue=null;if(!fitting&&badCharacter())return explainFailure('unsupported')
 if(runtime?.sample&&!force&&JSON.stringify(d)===JSON.stringify(sample))return showExample()
 if(runtime&&!force&&!worker&&matchMedia('(max-width:760px)').matches&&!document.body.classList.contains('full')&&tab!=='Check'){
  waiting=true;$('#pdf').disabled=false;$('#status').textContent='Preview ready to load';return
@@ -201,10 +202,11 @@ $('#pdf').disabled=true;document.querySelector('[data-act=exports]').disabled=tr
 if(runtime&&!worker)$('#status').textContent='Loading LaTeX…'
 timer=setTimeout(()=>compileCurrent(id),force?0:260)}
 matchMedia('(max-width:760px)').addEventListener('change',e=>{if(!e.matches&&waiting)schedule(true)})
-function fail(e){pendingPDF=false;console.error(e);$('.dot').style.background='#b04b34';$('#status').textContent='Preview paused';if(tab==='Check')$('#form').innerHTML='<h2>Review</h2><p>Fix the compilation error to run checks.</p>';$('#error').hidden=false;$('#error').textContent='Could not compile this edit. Check for unsupported characters or undo your last change. '+(String(e).match(/!.{0,130}/)?.[0]||'')}
+function fail(e){return explainFailure(e)}
 async function onResult({data:{pdf,error,id,overflow,loadError}}){
 if(loadError)return unavailable(loadError)
 if(id!==version)return
+clearTimeout(watch)
 try{
 if(error)throw Error(error)
 let pdfjs
@@ -230,6 +232,7 @@ report={overflow,pages:pages.length,text:textPages.join('\n')};$('#plain').inner
 $('#pages').replaceChildren(...pages);resize();backup=pdf;waiting=false;$('.dot').style.background='';$('#pdf').disabled=false;document.querySelector('[data-act=exports]').disabled=false;$('#status').textContent='Compiled';$('#words').textContent=(report.text.match(/\S+/g)||[]).length+' words';$('#paper').textContent=d.paper;if(tab==='Check')renderPanel('');$('#count').textContent=pages.length+(pages.length===1?' page':' pages');if(pendingPDF){pendingPDF=false;savePDF()}
 }catch(e){if(id===version){if(runtime&&/worker|fetch|import/i.test(String(e)))return unavailable(e);if(fitting){d=fitting.original;fitting=null;dialog.close();update()}else fail(e)}}}
 let report={},fitting=null
+setupEditing()
 update()
 
 function templateChoices(){
@@ -241,7 +244,6 @@ return '<button class="choice '+(selected?'on':'')+'" aria-pressed="'+selected+'
 function bulletField(q,j,k){
 let suffix=':'+j+':'+k
 return '<div class=wide>'+field(q+'4.'+k,'Bullet '+(k+1),true,'',true)+'<div class=format>'+
-btn('format:bold','Bold','','','Bold')+btn('format:italic','Italic','','','Italic')+btn('format:link','Link2','','','Insert link')+'<div class=sep></div>'+
 btn('rise'+suffix,'ArrowUp','','','Move bullet up')+btn('fall'+suffix,'ArrowDown','','','Move bullet down')+btn('cut'+suffix,'Trash2','','danger','Remove bullet')+'</div></div>'
 }
 
@@ -261,9 +263,11 @@ const titles={Content:'Resume content',Layout:'Style & layout',Check:'Resume che
 let action=tab==='Content'&&open!==-2?btn('collapse','ChevronsDownUp','Collapse all','subtle'):tab==='Files'?btn('rename','Pencil','Rename','subtle'):''
 if(tab==='Check')body='<div class="panel checks">'+review(true)+'</div>'
 if(tab==='Files')body='<div class=panel>'+library(true)+'</div><div class=sectionLabel>Import & export</div><div class=panel>'+btn('import','Upload','Import JSON')+btn('texImport','FileCode','Import LaTeX')+btn('json','FileJson','Save editable JSON')+btn('tex','CodeXml','Download LaTeX')+'</div>'
-if(tab==='Settings')body='<div class=sectionLabel>Appearance</div><div class=panel>'+btn('theme',document.body.classList.contains('dark')?'Sun':'Moon',document.body.classList.contains('dark')?'Use light mode':'Use dark mode')+'</div><div class=sectionLabel>Local storage</div><div class=panel><p class=tiny>Your resumes and photos stay in this browser. Save a JSON copy before clearing browsing data or changing devices.</p>'+btn('json','FileJson','Back up this resume')+btn('tab:Files','Files','Manage resumes')+'</div><div class=sectionLabel>Example</div><div class=panel>'+btn('sample','RotateCcw','Open example resume')+'</div>'
+if(tab==='Settings')body='<div class=panel>'+btn('privacy','ShieldCheck','Privacy on this device')+'</div><div class=sectionLabel>Appearance</div><div class=panel>'+btn('theme',document.body.classList.contains('dark')?'Sun':'Moon',document.body.classList.contains('dark')?'Use light mode':'Use dark mode')+'</div><div class=sectionLabel>Local storage</div><div class=panel><p class=tiny>Your resumes and photos stay in this browser. Save a JSON copy before clearing browsing data or changing devices.</p>'+btn('json','FileJson','Back up this resume')+btn('tab:Files','Files','Manage resumes')+'</div><div class=sectionLabel>Example</div><div class=panel>'+btn('sample','RotateCcw','Open example resume')+'</div>'
 $('#form').innerHTML='<div class="row panelTitle"><h2 class=grow>'+titles[tab]+'</h2>'+action+'</div>'+body
 }
+
+
 
 
 

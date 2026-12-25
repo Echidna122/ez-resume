@@ -2,7 +2,7 @@
 
 Open index.html in current Chrome or Edge. All runtime assets are embedded. There is no server. Use File → Start blank or edit the example. Download PDF saves the compiled file. File → Save editable JSON creates a portable backup. Browser storage can be cleared and can be specific to the file location. Auto-save includes all personal data in the form, so use a private device.
 
-Use the Text view to check the extracted PDF reading order. Duplicate entries and reorder bullets with their toolbar controls. Use **bold**, *italic* and [label](https://example.com) in entry fields. The bundled pdfLaTeX fonts target Latin text. Avoid emoji and unsupported scripts. Check long links for overflow. The LaTeX tab shows read-only source for export and external editing. JSON import accepts ez-resume files only.
+Use the Text view to check the extracted PDF reading order. Duplicate entries and reorder bullets with their toolbar controls. Use the toolbar for bold, italic, underline and links in bullets, summaries and skill lists. Previously saved Markdown in these fields is recognized automatically. The bundled pdfLaTeX fonts target Latin text. Avoid emoji and unsupported scripts. Check long links for overflow. The LaTeX tab shows read-only source for export and external editing. JSON import accepts ez-resume files only.
 
 ## Development
 
@@ -34,4 +34,14 @@ Use Node 22.18+ and run `npm ci` and `npm run build`. Serve only dist/ over HTTP
 The editor, Inter font, logo and preview are separate static files. A fresh session displays the pre-rendered sample. PDF download for the unmodified example uses the corresponding static file. The first custom preview loads pdfLaTeX, its compressed data and PDF.js from the same site. Content hashes allow caching these files between visits. Do not assign the same long cache lifetime to index.html. The hosted version needs a connection to fetch uncached files. Resume text and uploaded photos are processed in the browser.
 
 Run `npm run sample` with Chrome installed after editing the template or example. Commit the refreshed sample/ files. A mismatch with resume.js disables the static preview automatically. Run `npm test` after building to check the hosted app with Chrome and a temporary loopback server. Run `npm run offline` to regenerate the separate self-contained root index.html.
+
+
+
+## Editing and privacy
+
+The eye beside an entry controls whether it appears in the compiled PDF, text preview and LaTeX download. JSON backups retain hidden information, including photos. Backups are personal files. Use Settings → Privacy on this device for a summary of data handling.
+
+Dates can be typed or selected with the calendar button. The toolbar in bullets, paragraphs and skill lists applies formatting to selected text. The editor converts formatted runs to escaped LaTeX. The PDF filename is derived from the name, while the document title remains the name for editable exports.
+
+The compiler watchdog allows 45 seconds to load the hosted data archive and 16 seconds for subsequent compilation. Retry starts a fresh worker. Use node editor-test.cjs with Chrome installed after npm run offline to test editing, recovery and narrow viewports.
 

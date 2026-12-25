@@ -9,7 +9,7 @@ const files=Object.fromEntries(names.map(name=>[name,read('assets/'+name)]))
 // Retain the mappings for the actual Type 1 fonts shipped with the editor.
 const fonts=new Set(names.filter(n=>n.endsWith('.pfb')).map(n=>n.slice(0,-4)))
 files['pdftex.map']=Buffer.from(files['pdftex.map'].toString().split(/\r?\n/).filter(line=>fonts.has(line.split(/\s+/)[0])).join('\n')+'\n')
-const app=['resume.js','app.js','extras.js'].map(code).join('\n')
+const app=['resume.js','editor.js','app.js','extras.js'].map(code).join('\n')
 const icons={}, lucide=require('lucide')
 for(const k of new Set((app+code('shell.html')).match(/[A-Z][a-zA-Z0-9]+/g))){
  if(Array.isArray(lucide[k]))icons[k]=lucide[k].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([a,v])=>a+'="'+v+'"').join(' ')+'/>').join('')

@@ -20,7 +20,7 @@ function fitPanel(){return '<div class="row quick">'+btn('autoFit','Shrink','Fit
 function review(panel=false){
 if(panel&&$('#pdf').disabled)return '<p class=tiny>Waiting for a compiled PDF…</p>'
 if($('#pdf').disabled)return modal('Review resume','Wait for the PDF to compile before reviewing.')
-let notes=[],visible=d.sections.filter(s=>!s.hidden)
+let notes=[],visible=visibleSections(d)
 if(!d.name.trim())notes.push('Add your name.')
 if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))notes.push('Check your email address.')
 if(!d.phone.trim())notes.push('Consider adding a phone number.')
@@ -30,7 +30,7 @@ if(report.overflow)notes.push('Some text may extend beyond the margins. Check lo
 if(d.name&& !report.text.toLowerCase().includes(d.name.trim().toLowerCase()))notes.push('Verify your name in the extracted text.')
 for(let s of visible){
 if(!s.title.trim()||!s.items.length||s.items.some(a=>!a[0].trim()))notes.push('Check for empty entries in '+(s.title||'an untitled section')+'.')
-if(s.items.some(a=>a[4]?.some(v=>v.length>220)))notes.push('Consider shortening long bullets in '+s.title+'.')
+if(s.items.some(a=>a[4]?.some(v=>plainText(v).length>220)))notes.push('Consider shortening long bullets in '+s.title+'.')
 }
 const body='<p>'+report.pages+' page(s) · '+(report.text.match(/\S+/g)||[]).length+' words extracted</p><ul>'+notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>'+(notes.length?'':'<p>No issues found in the basic checks.</p>')+'<p class=tiny>These checks cover common omissions and formatting issues. Use Text preview to verify the reading order.</p>'+btn('autoFit','Shrink','Fit to one page','border')
 return panel?body:modal('Review resume',body)
@@ -91,7 +91,7 @@ update()
 
 function exportSource(){
 const {photo,...fields}=d
-const data={...fields,sections:d.sections.filter(s=>!s.hidden)}
+const data={...fields,sections:visibleSections(d)}
 const tex=latex(d)+'% ez-resume-v1 '+encodeURIComponent(JSON.stringify(data))+'\n'
 if(!photo||d.noPhoto)return download(tex,'tex','text/plain')
 download(zipFiles({'resume.tex':new TextEncoder().encode(tex),'portrait.jpg':Uint8Array.from(atob(photo),c=>c.charCodeAt(0))}),'zip','application/zip')
