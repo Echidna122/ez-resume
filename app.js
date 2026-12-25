@@ -10,7 +10,7 @@ for(let k in sample)if(typeof x[k]!==typeof sample[k])throw Error()
 if(!Array.isArray(x.sections)||![9,10,11,12].includes(x.size)||![12,15,17,20,24].includes(x.margin)||![5,10,15].includes(x.space)||!['Letter','A4'].includes(x.paper)||!['Classic','Modern','Editorial','Compact'].includes(x.style))throw Error()
 for(let s of x.sections){if(s.excluded!=null&&(!Array.isArray(s.excluded)||s.excluded.length!==s.items.length||s.excluded.some(v=>typeof v!=='boolean')))throw Error()
 if(!Object.hasOwn(types,s.type)||typeof s.title!=='string'||!Array.isArray(s.items))throw Error()
-for(let a of s.items)if(!Array.isArray(a)||a.length!==(s.type==='Summary'?1:s.type==='Skills'?2:5)||!a.slice(0,4).every(v=>typeof v==='string')||a.length===5&&(!Array.isArray(a[4])||a[4].some(v=>typeof v!=='string')))throw Error()}
+for(let a of s.items)if(!Array.isArray(a)||(s.type==='Projects'?!([5,6].includes(a.length)&&(a.length===5||typeof a[5]==='string')):a.length!==(s.type==='Summary'?1:s.type==='Skills'?2:5))||!a.slice(0,4).every(v=>typeof v==='string')||a.length>=5&&(!Array.isArray(a[4])||a[4].some(v=>typeof v!=='string')))throw Error()}
 if(x.photo!=null&&(typeof x.photo!=='string'||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(x.photo)||x.photo.length>650000))throw Error()
 if(x.side!=null&&!['Left','Right'].includes(x.side)||x.portraitSize!=null&&![19,24,29].includes(x.portraitSize))throw Error()
 return x}
@@ -33,6 +33,7 @@ s.items.forEach((a,j)=>{
 let q=p+'items.'+j+'.',l=({Education:['Institution','Degree'],Experience:['Job title','Company'],Projects:['Project','Technologies'],Skills:['Category','Skills']})[s.type]||['Heading','Subheading']
 let folded=folds.get(a)??j>0
 h+='<div class="entry '+(folded?'folded ':'')+(s.excluded?.[j]?'omitted':'')+'" draggable=true data-drag="e:'+j+'"><div class=row>'+grip+'<button class="fold grow" data-act="fold:'+j+'" aria-expanded="'+(!folded)+'">'+icon(folded?'ChevronRight':'ChevronDown')+'<strong>'+esc(plainText(a[0])||'Entry '+(j+1))+'</strong></button>'+btn('visibility:'+j,s.excluded?.[j]?'EyeOff':'Eye','','visibility',s.excluded?.[j]?'Include in resume':'Hide from resume')+btn('duplicate:'+j,'Copy','','','Duplicate entry')+btn('earlier:'+j,'ArrowUp','','','Move up')+btn('later:'+j,'ArrowDown','','','Move down')+btn('remove:'+j,'Trash2','','danger','Remove entry')+'</div><div class=fields>'+(s.type==='Summary'?field(q+0,'Paragraph',true,'',true):field(q+0,l[0],true)+field(q+1,l[1],true,'',skill))
+if(s.type==='Projects')h+=repoField(q,a[5])
 if(!skill&&s.type!=='Summary')h+=dateField(q)+field(q+3,'Location')+a[4].map((v,k)=>bulletField(q,j,k)).join('')+btn('bullet:'+j,'Plus','Add bullet','link')
 h+='</div></div>'})
 return h+btn('entry','Plus','Add entry','add')+'</div></div>'}
@@ -53,6 +54,7 @@ schedule()}
 $('#form').oninput=e=>{let target=e.target.closest('[data-path]');let path=target?.dataset.path;if(!path)return
 record(path);let ar=path.split('.'),k=ar.pop(),v=target.isContentEditable?readRich(target):target.value
 ar.reduce((a,b)=>a[b],d)[k]=typeof d[k]==='number'?Number(v):v
+if(target.closest('.repo'))target.closest('.repo').querySelector('.repoInfo').innerHTML=repoFeedback(v)
 if(path.endsWith('.0')&&path.split('.').length===5)document.querySelectorAll('.entry strong')[Number(path.split('.')[3])].textContent=plainText(v)||'Entry '+(1+Number(path.split('.')[3]))
 if(k==='title')document.querySelectorAll('.head .truncate')[open+1].textContent=v
 update(false)}
@@ -166,7 +168,7 @@ function showExample(){
  img.loading='lazy';img.alt='Example resume for '+sample.name
  img.onerror=()=>{if(exampleActive)schedule(true)}
  img.src=image
- $('#pages').replaceChildren(img)
+ $('#pages').replaceChildren(previewPage(img,report.links))
  $('#plain').innerHTML='<strong>Page 1</strong><pre>'+esc(report.text)+'</pre>'
  $('#status').textContent='Example'
  $('#count').textContent='1 page'
@@ -214,7 +216,7 @@ try{pdfjs=await pdfLibrary()}catch(e){if(id===version)unavailable(e);return}
 if(id!==version)return
 let doc=await pdfjs.getDocument({data:pdf.slice(),isEvalSupported:false}).promise
 if(continueFit(doc.numPages)){await doc.destroy();return}
-let pages=[],textPages=[]
+let pages=[],textPages=[],pageLinks=[]
 try{for(let n=1;n<=doc.numPages;n++){
 if(id!==version)return
 let page=await doc.getPage(n),viewport=page.getViewport({scale:2.6}),c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;ratio=c.height/c.width
@@ -225,10 +227,10 @@ if(prev&&Math.abs(item.transform[5]-prev.transform[5])>3)line+='\n'
 else if(prev&&item.transform[4]-prev.transform[4]-prev.width>2)line+=' '
 line+=item.str;prev=item
 }
-textPages.push(line);await page.render({canvasContext:c.getContext('2d'),viewport}).promise;pages.push(c)
+textPages.push(line);await page.render({canvasContext:c.getContext('2d'),viewport}).promise;const links=await annotations(page,viewport);pageLinks.push(links);pages.push(previewPage(c,links))
 }}finally{await doc.destroy()}
 if(id!==version)return
-report={overflow,pages:pages.length,text:textPages.join('\n')};$('#plain').innerHTML=textPages.map((v,i)=>'<strong>Page '+(i+1)+'</strong><pre>'+esc(v)+'</pre>').join('')
+report={overflow,links:pageLinks[0],pages:pages.length,text:textPages.join('\n')};$('#plain').innerHTML=textPages.map((v,i)=>'<strong>Page '+(i+1)+'</strong><pre>'+esc(v)+'</pre>').join('')
 $('#pages').replaceChildren(...pages);resize();backup=pdf;waiting=false;$('.dot').style.background='';$('#pdf').disabled=false;document.querySelector('[data-act=exports]').disabled=false;$('#status').textContent='Compiled';$('#words').textContent=(report.text.match(/\S+/g)||[]).length+' words';$('#paper').textContent=d.paper;if(tab==='Check')renderPanel('');$('#count').textContent=pages.length+(pages.length===1?' page':' pages');if(pendingPDF){pendingPDF=false;savePDF()}
 }catch(e){if(id===version){if(runtime&&/worker|fetch|import/i.test(String(e)))return unavailable(e);if(fitting){d=fitting.original;fitting=null;dialog.close();update()}else fail(e)}}}
 let report={},fitting=null

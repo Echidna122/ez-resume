@@ -45,3 +45,4 @@ Dates can be typed or selected with the calendar button. The toolbar in bullets,
 
 The compiler watchdog allows 45 seconds to load the hosted data archive and 16 seconds for subsequent compilation. Retry starts a fresh worker. Use node editor-test.cjs with Chrome installed after npm run offline to test editing, recovery and narrow viewports.
 
+Projects accept an optional github.com/owner/repo URL or owner/repo shorthand. The PDF includes a GitHub link beside the title. The preview places accessible links over the corresponding PDF rectangles. Run node links-test.cjs after npm run offline to check the preview and download.

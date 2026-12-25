@@ -29,7 +29,7 @@ async function test(){
   assert.equal(await p.title(),'ezresume')
   assert.equal(await p.locator('#status').textContent(),'Example')
   assert.equal(heavy().length,0)
-  assert.ok(bytes()<350000)
+  assert.equal(await p.locator('#pages .pdfLink').count(),4);assert.ok(bytes()<350000)
   console.log(mobile?'mobile':'desktop','initial bytes',bytes(),requests.map(r=>r.name))
   if(!mobile){
    const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#pdf')])
@@ -71,3 +71,4 @@ async function test(){
  }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close())
+

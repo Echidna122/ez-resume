@@ -16,7 +16,7 @@ function richField(path,label){
   if(style&1)text='<b>'+text+'</b>'
   if(style&2)text='<i>'+text+'</i>'
   if(style&4)text='<u>'+text+'</u>'
-  if(/^https?:\/\/[a-zA-Z0-9@./_?=+&:~-]+$/.test(url))text='<a href="'+esc(url)+'">'+text+'</a>'
+  if(safeWeb(url))text='<a href="'+esc(url)+'">'+text+'</a>'
   return text
  }).join('')
  return '<div class="richBox wide"><div class=row><span class=grow>'+label+'</span><div class=inlineTools>'+
@@ -68,8 +68,8 @@ function mark(button,cmd){
 function saveLink(){
  let {box,range}=linkEdit,url=$('#linkURL').value.trim()
  if(!/^https?:\/\//i.test(url))url='https://'+url
- try{new URL(url);if(!/^https?:\/\/[a-zA-Z0-9@./_?=+&:~-]+$/.test(url))throw Error()}
- catch{$('#linkHint').textContent='Use a simple http or https address without spaces or encoded characters.';return}
+ try{if(!safeWeb(url))throw Error()}
+ catch{$('#linkHint').textContent='Use a valid http or https address.';return}
  let a=document.createElement('a');a.href=url;a.textContent=$('#linkText').value.trim()||url
  dialog.close();box.focus();range.deleteContents();range.insertNode(a);range.setStartAfter(a);range.collapse(true)
  getSelection().removeAllRanges();getSelection().addRange(range)
@@ -182,4 +182,36 @@ function explainFailure(reason){
  if(tab==='Check')$('#form').innerHTML='<h2>Resume check</h2><p>Resolve the preview error to continue.</p>'
 }
 
+
+
+function repoFeedback(value){
+ const url=repositoryURL(value)
+ if(url)return '<a class="repoOpen row" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+icon('ExternalLink')+'Open repository</a>'
+ return value.trim()?'<span class=repoError>Use github.com/owner/repo or owner/repo. This link will be omitted.</span>':'<span class=tiny>Leave blank to omit the link.</span>'
+}
+function repoField(q,value=''){
+ return '<div class="wide repo"><label>GitHub repository (optional)<input type=text inputmode=url spellcheck=false autocapitalize=none autocomplete=off data-path="'+q+'5" placeholder="github.com/owner/repo" value="'+esc(value)+'"></label><div class=repoInfo aria-live=polite>'+repoFeedback(value)+'</div></div>'
+}
+async function annotations(page,viewport){
+ const links=[]
+ for(const a of await page.getAnnotations()){
+  if(a.subtype!=='Link'||!a.url||!a.rect)continue
+  const [x,y,r,b]=viewport.convertToViewportRectangle(a.rect)
+  links.push({url:a.url,left:100*Math.min(x,r)/viewport.width,top:100*Math.min(y,b)/viewport.height,width:100*Math.abs(r-x)/viewport.width,height:100*Math.abs(b-y)/viewport.height})
+ }
+ return links
+}
+function previewPage(media,links=[]){
+ const sheet=document.createElement('div')
+ sheet.className='pdfPage';sheet.append(media)
+ for(const item of links){
+  if(!/^(mailto:|tel:)/i.test(item.url)&&!safeWeb(item.url))continue
+  const a=document.createElement('a')
+  a.className='pdfLink';a.href=item.url;a.target='_blank';a.rel='noopener noreferrer'
+  if(/github\.com\/[^/]+\/[^/]+/i.test(item.url))a.classList.add('repoIcon');a.title=item.url;a.setAttribute('aria-label','Open '+item.url)
+  for(const name of ['left','top','width','height'])a.style[name]=item[name]+'%'
+  sheet.append(a)
+ }
+ return sheet
+}
 
