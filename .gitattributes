@@ -1,0 +1,6 @@
+assets/** -text
+sample/** -text
+*.png -text
+*.js text eol=lf
+*.cjs text eol=lf
+*.css text eol=lf

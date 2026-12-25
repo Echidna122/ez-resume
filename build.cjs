@@ -1,9 +1,52 @@
-const fs=require('fs'),es=require('esbuild')
-const assets=Object.fromEntries(fs.readdirSync('assets').map(k=>[k,fs.readFileSync('assets/'+k,'base64')]))
-const bundle=(file,format='iife')=>es.buildSync({entryPoints:[file],bundle:true,write:false,minify:true,format,platform:'browser'}).outputFiles[0].text
-const code=k=>fs.readFileSync(k,'utf8')
-let app=code('resume.js')+'\n'+code('app.js')+'\n'+code('extras.js'),lucide=require('lucide'),icons={}
-for(let k of new Set((app+code('shell.html')).match(/[A-Z][a-zA-Z0-9]+/g)))if(Array.isArray(lucide[k]))icons[k]=lucide[k].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([a,v])=>a+'="'+v+'"').join(' ')+'/>').join('')
-const pre='let assets='+JSON.stringify(assets)+',icons='+JSON.stringify(icons)+',workerCode='+JSON.stringify(bundle('worker.js'))+',pdfCode='+JSON.stringify(code('node_modules/pdfjs-dist/build/pdf.min.mjs'))+',pdfWorker='+JSON.stringify(code('node_modules/pdfjs-dist/build/pdf.worker.min.mjs'))+';\n'
-fs.writeFileSync('index.html',code('shell.html').replaceAll('LOGODATA','data:image/png;base64,'+fs.readFileSync('ez.png','base64')).replace('THEMECSS',code('theme.css')).replace('FONTDATA',fs.readFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2','base64')).replace('APPDATA',()=>(pre+app).replace(/<\/script/gi,'<\\/script')))
-
+const fs=require('node:fs'), es=require('esbuild')
+const {gzipSync}=require('node:zlib')
+const hash=b=>require('node:crypto').createHash('sha256').update(b).digest('hex')
+const read=path=>fs.readFileSync(path)
+const code=path=>read(path).toString('utf8').replace(/\r/g,'')
+const web=process.argv.includes('--web')
+const names=fs.readdirSync('assets').sort()
+const files=Object.fromEntries(names.map(name=>[name,read('assets/'+name)]))
+// Retain the mappings for the actual Type 1 fonts shipped with the editor.
+const fonts=new Set(names.filter(n=>n.endsWith('.pfb')).map(n=>n.slice(0,-4)))
+files['pdftex.map']=Buffer.from(files['pdftex.map'].toString().split(/\r?\n/).filter(line=>fonts.has(line.split(/\s+/)[0])).join('\n')+'\n')
+const app=['resume.js','app.js','extras.js'].map(code).join('\n')
+const icons={}, lucide=require('lucide')
+for(const k of new Set((app+code('shell.html')).match(/[A-Z][a-zA-Z0-9]+/g))){
+ if(Array.isArray(lucide[k]))icons[k]=lucide[k].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([a,v])=>a+'="'+v+'"').join(' ')+'/>').join('')
+}
+const compiler=es.buildSync({entryPoints:['worker.js'],bundle:true,write:false,minify:true,format:'iife',platform:'browser'}).outputFiles[0].text
+const pdf=read('node_modules/pdfjs-dist/build/pdf.min.mjs')
+const renderer=read('node_modules/pdfjs-dist/build/pdf.worker.min.mjs')
+const font=read('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')
+const logo=read('ez-small.png')
+const [start,rest]=code('shell.html').split('<style>')
+const [styles,end]=rest.split('</style>')
+const css=styles.replace('THEMECSS',code('theme.css')).replace('@font-face{','@font-face{font-display:swap;')
+const inline=(mime,bytes)=>'data:'+mime+';base64,'+bytes.toString('base64')
+function emit(name,ext,bytes){
+ const path='static/'+name+'-'+hash(bytes).slice(0,16)+'.'+ext
+ fs.writeFileSync('dist/'+path,bytes)
+ return './'+path
+}
+if(web){
+ fs.mkdirSync('dist/static',{recursive:true})
+ // Binary package avoids base64 inflation. Each table entry identifies a contiguous byte range.
+ const index=Object.entries(files).map(([key,value])=>[key,value.length])
+ const archive=gzipSync(Buffer.concat(Object.values(files)),{level:9})
+ const runtime={index,pack:emit('tex','bin',archive),compiler:emit('compiler','js',compiler),
+  pdf:emit('pdf','mjs',pdf),renderer:emit('renderer','mjs',renderer)}
+ if(fs.existsSync('sample/version')&&code('sample/version').trim()===hash(code('resume.js'))){
+  runtime.sample={image:emit('example','webp',read('sample/preview.webp')),pdf:emit('example','pdf',read('sample/resume.pdf')),report:JSON.parse(code('sample/text.json'))}
+ }
+ const script='const runtime='+JSON.stringify(runtime)+',icons='+JSON.stringify(icons)+';\nlet assets=null;\n'+app
+ const js=emit('editor','js',es.transformSync(script,{minifyWhitespace:true,minifySyntax:true,target:'es2022'}).code)
+ const face=emit('inter','woff2',font)
+ const sheet=emit('editor','css',es.transformSync(css.replace('data:font/woff2;base64,FONTDATA','./'+face.split('/').pop()),{loader:'css',minify:true}).code)
+ const html=start+'<link rel="stylesheet" href="'+sheet+'">'+end.replace('<script>APPDATA</script>','<script src="'+js+'"></script>')
+ fs.writeFileSync('dist/index.html',html.replaceAll('LOGODATA',emit('ez','png',logo)))
+}else{
+ const encoded=Object.fromEntries(Object.entries(files).map(([k,v])=>[k,v.toString('base64')]))
+ const pre='const runtime=null,icons='+JSON.stringify(icons)+';\nlet assets='+JSON.stringify(encoded)+',workerCode='+JSON.stringify(compiler)+',pdfCode='+JSON.stringify(pdf.toString())+',pdfWorker='+JSON.stringify(renderer.toString())+';\n'
+ const html=start+'<style>'+css.replace('FONTDATA',font.toString('base64'))+'</style>'+end
+ fs.writeFileSync('index.html',html.replaceAll('LOGODATA',inline('image/png',logo)).replace('APPDATA',()=>(pre+app).replace(/<\/script/gi,'<\\/script')))
+}

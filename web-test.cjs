@@ -1,0 +1,73 @@
+const assert=require('node:assert/strict')
+const fs=require('node:fs'), http=require('node:http')
+const {chromium}=require('playwright-core')
+const requests=[]
+let failOnce=false
+const server=http.createServer((req,res)=>{
+ const name=req.url==='/'?'index.html':req.url.slice(1)
+ if(!/^(index\.html|static\/[\w.-]+)$/.test(name)||!fs.existsSync('dist/'+name)){res.writeHead(404);res.end();return}
+ if(failOnce&&name.endsWith('.bin')){failOnce=false;res.writeHead(503);res.end();return}
+ const data=fs.readFileSync('dist/'+name)
+ requests.push({name,size:data.length})
+ res.writeHead(200,{'Content-Type':{html:'text/html',css:'text/css',js:'text/javascript',mjs:'text/javascript',woff2:'font/woff2',png:'image/png',webp:'image/webp',pdf:'application/pdf'}[name.split('.').at(-1)]||'application/octet-stream','Cache-Control':name==='index.html'?'no-cache':'public, max-age=31536000, immutable'})
+ res.end(data)
+})
+const heavy=()=>requests.filter(x=>/\/(compiler|pdf|tex|renderer)-/.test(x.name))
+const bytes=()=>requests.reduce((s,x)=>s+x.size,0)
+async function test(){
+ await new Promise(r=>server.listen(0,'127.0.0.1',r))
+ const url='http://127.0.0.1:'+server.address().port
+ const browser=await chromium.launch({channel:'chrome',headless:true})
+ try{
+ for(const mobile of [false,true]){
+  requests.length=0
+  const p=await browser.newPage({viewport:mobile?{width:390,height:820}:{width:1400,height:920}})
+  p.setDefaultTimeout(15000)
+  p.on('pageerror',e=>{console.error(e);process.exitCode=1})
+  p.on('console',m=>{if(['warning','error'].includes(m.type()))console.log(m.text().slice(0,200))})
+  await p.goto(url,{waitUntil:'networkidle'})
+  assert.equal(await p.title(),'ezresume')
+  assert.equal(await p.locator('#status').textContent(),'Example')
+  assert.equal(heavy().length,0)
+  assert.ok(bytes()<350000)
+  console.log(mobile?'mobile':'desktop','initial bytes',bytes(),requests.map(r=>r.name))
+  if(!mobile){
+   const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#pdf')])
+   assert.equal(fs.readFileSync(await dl.path()).subarray(0,5).toString(),'%PDF-')
+   assert.equal(heavy().length,0)
+  }
+  await p.fill('[data-path=name]','Test Person')
+  if(mobile){
+   await p.waitForTimeout(600)
+   assert.equal(heavy().length,0)
+   await p.click('[data-act=full].mobile')
+  }
+  const ready=()=>p.waitForFunction(()=>document.querySelector('#status').textContent==='Compiled')
+  await ready()
+  assert.ok((await p.locator('#plain').textContent()).includes('Test Person'))
+  assert.equal(heavy().length,4)
+  console.log('on demand bytes',heavy().reduce((s,x)=>s+x.size,0))
+  if(mobile)await p.click('[data-act=full].mobile')
+  await p.fill('[data-path=name]','New Name')
+  await ready()
+  assert.equal(heavy().length,4)
+  await p.reload({waitUntil:'networkidle'})
+  if(mobile){
+   const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#pdf')])
+   assert.ok((await dl.suggestedFilename()).endsWith('.pdf'))
+  }
+  await ready()
+  assert.equal(heavy().length,4,'Runtime should be cached across reloads')
+  assert.ok((await p.locator('#plain').textContent()).includes('New Name'))
+  await p.close()
+ }
+ const page=await browser.newPage()
+ await page.goto(url)
+ failOnce=true
+ await page.fill('[data-path=name]','Check recovery')
+ await page.click('[data-act=retry]',{timeout:8000})
+ await page.waitForFunction(()=>document.querySelector('#status').textContent==='Compiled')
+ console.log('Retry passed')
+ }finally{await browser.close()}
+}
+test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close())

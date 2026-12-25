@@ -26,3 +26,12 @@ File → My resumes lets you duplicate, switch and delete browser-local resumes.
 
 extras.js handles these controls. Run node extended.cjs for the longer headless Chrome workflow, including photo and fit checks. Test files are generated beside index.html.
 
+
+## Hosted build
+
+Use Node 22.18+ and run `npm ci` and `npm run build`. Serve only dist/ over HTTP. Vercel uses vercel.json at the repository root. Leave any dashboard overrides off. The framework preset is Other, the install command is npm ci, the build command is npm run build and the output directory is dist. No environment variables are required.
+
+The editor, Inter font, logo and preview are separate static files. A fresh session displays the pre-rendered sample. PDF download for the unmodified example uses the corresponding static file. The first custom preview loads pdfLaTeX, its compressed data and PDF.js from the same site. Content hashes allow caching these files between visits. Do not assign the same long cache lifetime to index.html. The hosted version needs a connection to fetch uncached files. Resume text and uploaded photos are processed in the browser.
+
+Run `npm run sample` with Chrome installed after editing the template or example. Commit the refreshed sample/ files. A mismatch with resume.js disables the static preview automatically. Run `npm test` after building to check the hosted app with Chrome and a temporary loopback server. Run `npm run offline` to regenerate the separate self-contained root index.html.
+
