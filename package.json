@@ -11,6 +11,8 @@
     "build": "node build.cjs --web",
     "offline": "node build.cjs",
     "sample": "node build.cjs && node sample.cjs",
-    "test": "node web-test.cjs"
+    "test": "node web-test.cjs",
+    "benchmark": "node bench.cjs",
+    "test:all": "node web-test.cjs && node editor-test.cjs && node links-test.cjs && node extended.cjs"
   }
 }

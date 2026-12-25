@@ -5,8 +5,8 @@ const requests=[]
 let failOnce=false
 const server=http.createServer((req,res)=>{
  const name=req.url==='/'?'index.html':req.url.slice(1)
- if(!/^(index\.html|static\/[\w.-]+)$/.test(name)||!fs.existsSync('dist/'+name)){res.writeHead(404);res.end();return}
- if(failOnce&&name.endsWith('.bin')){failOnce=false;res.writeHead(503);res.end();return}
+ if(!/^(index\.html|sw\.js|static\/[\w.-]+)$/.test(name)||!fs.existsSync('dist/'+name)){res.writeHead(404);res.end();return}
+ if(failOnce&&name.includes('tex-')){failOnce=false;res.writeHead(503);res.end();return}
  const data=fs.readFileSync('dist/'+name)
  requests.push({name,size:data.length})
  res.writeHead(200,{'Content-Type':{html:'text/html',css:'text/css',js:'text/javascript',mjs:'text/javascript',woff2:'font/woff2',png:'image/png',webp:'image/webp',pdf:'application/pdf'}[name.split('.').at(-1)]||'application/octet-stream','Cache-Control':name==='index.html'?'no-cache':'public, max-age=31536000, immutable'})
@@ -17,7 +17,7 @@ const bytes=()=>requests.reduce((s,x)=>s+x.size,0)
 async function test(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r))
  const url='http://127.0.0.1:'+server.address().port
- const browser=await chromium.launch({channel:'chrome',headless:true})
+ const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome',headless:true})
  try{
  for(const mobile of [false,true]){
   requests.length=0
@@ -45,12 +45,12 @@ async function test(){
   const ready=()=>p.waitForFunction(()=>document.querySelector('#status').textContent==='Compiled')
   await ready()
   assert.ok((await p.locator('#plain').textContent()).includes('Test Person'))
-  assert.equal(heavy().length,4)
+  assert.ok(heavy().reduce((s,x)=>s+x.size,0)<4000000);assert.equal(heavy().length,4)
   console.log('on demand bytes',heavy().reduce((s,x)=>s+x.size,0))
   if(mobile)await p.click('[data-act=full].mobile')
   await p.fill('[data-path=name]','New Name')
   await ready()
-  assert.equal(heavy().length,4)
+  assert.ok(heavy().reduce((s,x)=>s+x.size,0)<4000000);assert.equal(heavy().length,4)
   await p.reload({waitUntil:'networkidle'})
   if(mobile){
    const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#pdf')])
@@ -68,7 +68,92 @@ async function test(){
  await page.click('[data-act=retry]',{timeout:8000})
  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Compiled')
  console.log('Retry passed')
+ const run=await browser.newPage()
+ run.setDefaultTimeout(14000)
+ run.on('pageerror',e=>{console.error(e.message);process.exitCode=1})
+ await run.addInitScript(()=>{
+  const post=Worker.prototype.postMessage
+  window.jobs=0
+  Worker.prototype.postMessage=function(m,...other){
+   if(m?.id&&m.source)jobs++
+   return post.call(this,m,...other)
+  }
+ })
+ await run.goto(url)
+ const act=a=>run.locator('[data-act="'+a+'"]:visible').first().click()
+ const ready=async()=>{
+  await run.waitForFunction(()=>!document.querySelector('#pdf').disabled||!document.querySelector('#error').hidden)
+  if(await run.locator('#error').isVisible())throw Error(await run.locator('#error').innerText())
+ }
+ const fill=v=>run.fill('[data-path=name]',v)
+ await fill('José García Müller')
+ await run.fill('[data-path=location]','₹50,000 · C++ · R&D · Python → FastAPI')
+ await ready()
+ const extracted=await run.locator('#plain').textContent()
+ console.log('Characters:',extracted.slice(0,135))
+ assert.ok(extracted.includes('INR 50,000')&&extracted.includes('C++')&&extracted.includes('R&D')&&extracted.includes('→'))
+ const total=await run.evaluate(()=>jobs)
+ await run.evaluate(()=>{d.title='Changed title';update()})
+ await run.waitForTimeout(450)
+ assert.equal(await run.evaluate(()=>jobs),total)
+ await run.evaluate(()=>{
+  const el=document.querySelector('[data-path=name]')
+  for(let i=0;i<60;i++){el.value='Rapid '+i;el.dispatchEvent(new Event('input',{bubbles:true}))}
+ })
+ await ready()
+ assert.equal(await run.evaluate(()=>jobs),total+1)
+ assert.ok((await run.locator('#plain').textContent()).includes('Rapid 59'))
+ // Simulate a slow worker while a stream of later input arrives.
+ await run.evaluate(()=>{
+  const deliver=worker.onmessage
+  worker.onmessage=e=>setTimeout(()=>deliver(e),600)
+  d.name='In flight';update()
+ })
+ await run.waitForFunction(()=>active!==0)
+ const started=await run.evaluate(()=>jobs)
+ for(let i=0;i<6;i++){
+  await run.evaluate(i=>{d.name='Pending '+i;update()},i)
+  await run.waitForTimeout(40)
+ }
+ await ready()
+ assert.equal(await run.evaluate(()=>jobs),started+1)
+ assert.ok((await run.locator('#plain').textContent()).includes('Pending 5'))
+ await run.evaluate(()=>{worker.onmessage=onResult;d.name='Recover after crash';update()})
+ await run.waitForFunction(()=>active!==0)
+ await run.evaluate(()=>{worker.terminate();worker.onerror(new Event('error'))})
+ await ready()
+ assert.ok((await run.locator('#plain').textContent()).includes('Recover after crash'))
+ await run.evaluate(()=>{record();d.sections[0].items[0][4][0]='x'.repeat(160001);update()})
+ assert.ok((await run.locator('#error').innerText()).includes('too large'))
+ await act('undo');await ready()
+ console.log('In-flight coalescing, automatic crash restart and oversized input passed')
+
+
+ await fill('Crash recovery')
+ await ready()
+ assert.ok((await run.locator('#plain').textContent()).includes('Crash recovery'))
+ await fill('A🚀B')
+ await act('removeChar');await ready()
+ assert.equal(await run.locator('[data-path=name]').inputValue(),'AB')
+ console.log('Rapid input, rename, character removal and worker recovery passed')
+ await act('tab:Settings');await act('offline');await act('enableOffline')
+ await run.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Ready to use offline'))
+ await run.context().setOffline(true)
+ await run.reload()
+ await ready()
+ await fill('Offline edit');await ready()
+ assert.ok((await run.locator('#plain').textContent()).includes('Offline edit'))
+ const [offlinePDF]=await Promise.all([run.waitForEvent('download'),act('pdf')])
+ assert.equal(offlinePDF.suggestedFilename(),'Offline_edit_Resume.pdf')
+ await run.context().setOffline(false)
+ await act('tab:Settings');await act('offline');await act('disableOffline')
+ await run.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Offline files removed'))
+ assert.equal(await run.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('ezresume-')).length),0)
+ console.log('Offline opt-in, disconnected reload, edit, PDF and opt-out passed')
+
+
  }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close())
+
 

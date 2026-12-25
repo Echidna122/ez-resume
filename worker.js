@@ -1,3 +1,4 @@
+import {unpackFormat} from './unpack.js'
 import {compile} from './engine.js'
 
 async function unpack({pack,index}){
@@ -7,10 +8,11 @@ async function unpack({pack,index}){
  let offset=0
  const result={}
  for(const [name,length] of index){
-  result[name]=bytes.subarray(offset,offset+length)
+  result[name]=bytes.slice(offset,offset+length)
   offset+=length
  }
  if(offset!==bytes.length)throw Error('Incomplete TeX archive')
+ result['latex.fmt']=unpackFormat(result['latex.fmt'])
  return result
 }
 
@@ -21,7 +23,8 @@ onmessage=({data:{assets,source,id,photo,archive}})=>{
    try{assets=await unpack(archive)}
    catch(e){postMessage({id,loadError:e.message});return}
   }
-  try{postMessage({id,...await compile(assets,source,photo)})}
+  try{const out=await compile(assets,source,photo);postMessage({id,...out},[out.pdf.buffer])}
   catch(e){postMessage({id,error:e.message})}
  })
 }
+

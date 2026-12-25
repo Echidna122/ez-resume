@@ -7,7 +7,7 @@ const folds=new WeakMap()
 let d=structuredClone(sample),open=-1,tab='Content',past=[],future=[],last='',stamp=0,zoom=1,drag,backup
 function validate(x){
 for(let k in sample)if(typeof x[k]!==typeof sample[k])throw Error()
-if(!Array.isArray(x.sections)||![9,10,11,12].includes(x.size)||![12,15,17,20,24].includes(x.margin)||![5,10,15].includes(x.space)||!['Letter','A4'].includes(x.paper)||!['Classic','Modern','Editorial','Compact'].includes(x.style))throw Error()
+if(!Array.isArray(x.sections)||x.sections.length>100||x.sections.reduce((n,s)=>n+s.items.length,0)>500||![9,10,11,12].includes(x.size)||![12,15,17,20,24].includes(x.margin)||![5,10,15].includes(x.space)||!['Letter','A4'].includes(x.paper)||!['Classic','Modern','Editorial','Compact'].includes(x.style))throw Error()
 for(let s of x.sections){if(s.excluded!=null&&(!Array.isArray(s.excluded)||s.excluded.length!==s.items.length||s.excluded.some(v=>typeof v!=='boolean')))throw Error()
 if(!Object.hasOwn(types,s.type)||typeof s.title!=='string'||!Array.isArray(s.items))throw Error()
 for(let a of s.items)if(!Array.isArray(a)||(s.type==='Projects'?!([5,6].includes(a.length)&&(a.length===5||typeof a[5]==='string')):a.length!==(s.type==='Summary'?1:s.type==='Skills'?2:5))||!a.slice(0,4).every(v=>typeof v==='string')||a.length>=5&&(!Array.isArray(a[4])||a[4].some(v=>typeof v!=='string')))throw Error()}
@@ -46,18 +46,18 @@ renderPanel(body)
 function record(path){
 if(!path||last!==path||Date.now()-stamp>700){past.push(structuredClone(d));if(past.length>80)past.shift()}
 future=[];last=path;stamp=Date.now()}
-function update(redraw=true){
+function update(redraw=true,typing=false){
 if(redraw)paint()
 $('#undo').disabled=!past.length;$('#redo').disabled=!future.length
 try{localStorage.setItem(key,JSON.stringify(d));$('#saved').innerHTML=icon('CloudCheck')+'Saved locally'}catch{$('#saved').textContent='Use JSON to save'}
-schedule()}
+schedule(false,typing)}
 $('#form').oninput=e=>{let target=e.target.closest('[data-path]');let path=target?.dataset.path;if(!path)return
 record(path);let ar=path.split('.'),k=ar.pop(),v=target.isContentEditable?readRich(target):target.value
 ar.reduce((a,b)=>a[b],d)[k]=typeof d[k]==='number'?Number(v):v
 if(target.closest('.repo'))target.closest('.repo').querySelector('.repoInfo').innerHTML=repoFeedback(v)
 if(path.endsWith('.0')&&path.split('.').length===5)document.querySelectorAll('.entry strong')[Number(path.split('.')[3])].textContent=plainText(v)||'Entry '+(1+Number(path.split('.')[3]))
 if(k==='title')document.querySelectorAll('.head .truncate')[open+1].textContent=v
-update(false)}
+update(false,target.tagName!=='SELECT')}
 function modal(title,body){dialog.innerHTML='<div class=row><h3 class=grow>'+title+'</h3>'+btn('close','X','','','Close')+'</div>'+body;dialog.showModal()}
 function download(content,ext,type){let a=document.createElement('a');a.download=(ext==='pdf'?pdfName():(d.title||'Resume'))+'.'+ext;a.href=URL.createObjectURL(new Blob([content],{type}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 function move(list,i,j){if(j>=0&&j<list.length){list.splice(j,0,...list.splice(i,1));return j}return i}
@@ -88,6 +88,10 @@ case 'full':document.body.classList.toggle('full');$('.mobile').innerHTML=icon(d
 case 'fit':case 'plus':case 'minus':case 'reset':zoom=a==='fit'?0:a==='reset'?1:Math.max(.5,Math.min(2,(zoom||1)+(a==='plus'?.1:-.1)));resize();return
 case 'file':return modal('Resume file',btn('library','Files','My resumes')+btn('check','ListChecks','Review resume')+btn('theme','Moon','Toggle dark mode')+btn('texImport','FileCode','Import LaTeX')+'<div class=mobileHistory>'+btn('undo','Undo2','Undo')+btn('redo','Redo2','Redo')+'</div>'+btn('blank','FilePlus2','Start blank')+btn('sample','RotateCcw','Restore example')+btn('import','Upload','Import JSON')+btn('json','FileJson','Save editable JSON')+btn('tex','CodeXml','Download LaTeX')+btn('rename','Pencil','Rename')+'<p class=tiny>Saved in this browser only. Save an editable JSON copy to keep a backup or switch devices.</p>')
 case 'rename':modal('Rename resume','<input id=newname maxlength=70 value="'+esc(d.title)+'"><div class=buttons>'+btn('saveName',null,'Save','primary')+'</div>');$('#newname').select();return
+case 'removeChar':return removeProblem()
+case 'offline':return offlineSettings()
+case 'enableOffline':return changeOffline(true)
+case 'disableOffline':return changeOffline(false)
 case 'locate':return locateProblem()
 case 'retry':stopCompiler();return schedule(true)
 case 'pdf':return savePDF()
@@ -120,7 +124,7 @@ if(a==='new'||a==='entry'||a==='bullet'){let el=a==='new'?$('.inner input'):a===
 })
 document.onkeydown=e=>{if(dialog.open){if(e.key==='Enter')$('#newname')?.nextElementSibling.firstElementChild.click();return}
 if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())&&!e.target.matches('input,textarea,[contenteditable]')){e.preventDefault();$(e.shiftKey||e.key==='y'?'#redo':'#undo').click()}}
-$('#import').onchange=async e=>{try{const next=validate(JSON.parse(await e.target.files[0].text()));if(!stash())return;record();d=next;open=-1;tab='Content';update()}catch{modal('Import failed','Choose a valid ez-resume or Folio JSON file.')}e.target.value=''}
+$('#import').onchange=async e=>{try{if(e.target.files[0].size>2500000)throw Error();const next=validate(JSON.parse(await e.target.files[0].text()));if(!stash())return;record();d=next;open=-1;tab='Content';update()}catch{modal('Import failed','Choose a valid ez-resume or Folio JSON file.')}e.target.value=''}
 document.ondragstart=e=>{if(e.target.closest('.rich')){e.preventDefault();return}drag=e.target.dataset.drag;if(!drag)return;e.dataTransfer.setData('text/plain',drag)}
 document.ondragover=e=>{if(!drag)return;let t=e.target.closest('[data-drag^="'+drag[0]+'"]');document.querySelectorAll('.drop').forEach(el=>el.classList.remove('drop'));if(t){e.preventDefault();t.classList.add('drop')}}
 document.ondragend=()=>{drag=null;$('.drop')?.classList.remove('drop')}
@@ -128,19 +132,46 @@ document.ondrop=e=>{if(!drag||!$('.drop'))return;e.preventDefault();let i=+drag.
 
 const blobURL=code=>URL.createObjectURL(new Blob([code],{type:'text/javascript'}))
 let worker,lib,timer,version=0,ratio=1.294,exampleActive=false,waiting=false,pendingPDF=false
-function pdfLibrary(){
- if(!lib){
-  lib=import(runtime?new URL(runtime.pdf,location.href).href:blobURL(pdfCode)).then(m=>{
-   m.GlobalWorkerOptions.workerSrc=runtime?new URL(runtime.renderer,location.href).href:blobURL(pdfWorker)
-   return m
-  })
+let port,pdfEngine,active=0,nextJob=null,previous=null,recoveries=0,lastTyped=0,statusTimer
+const scripts=new Map()
+async function scriptURL(key){
+ if(!scripts.has(key)){
+  const task=(async()=>{
+   if(!runtime)return blobURL(key==='compiler'?workerCode:key==='pdf'?pdfCode:pdfWorker)
+   const response=await fetch(runtime[key])
+   if(!response.ok)throw Error('Could not load '+key)
+   const bytes=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+   return blobURL(bytes)
+  })()
+  scripts.set(key,task)
+  task.catch(()=>scripts.delete(key))
  }
+ return scripts.get(key)
+}
+function pdfLibrary(){
+ if(!lib)lib=Promise.all([scriptURL('pdf'),scriptURL('renderer')]).then(async ([url,renderer])=>{
+  const m=await import(url)
+  m.GlobalWorkerOptions.workerSrc=renderer
+  return m
+ })
  return lib
+}
+function resetRenderer(){
+ pdfEngine?.destroy();port?.terminate();pdfEngine=port=null
+}
+function crash(){
+ const needed=!!active&&!exampleActive&&!issue
+ const downloadAfterRecovery=pendingPDF
+ stopCompiler();resetRenderer()
+ if(!needed)return
+ if(!recoveries++&&!fitting){pendingPDF=downloadAfterRecovery;schedule(true);return}
+ if(fitting){d=fitting.original;fitting=null;dialog.close();paint()}
+ explainFailure('crash')
 }
 function unavailable(reason){
  console.warn(reason)
  if(fitting){d=fitting.original;fitting=null;dialog.close();paint()}
- stopCompiler();lib=null
+ stopCompiler();resetRenderer();lib=null
  waiting=true;pendingPDF=false
  $('#status').textContent='Preview unavailable'
  $('#error').hidden=false
@@ -148,19 +179,48 @@ function unavailable(reason){
  $('#pdf').disabled=false
  $('.dot').style.background='#b04b34'
 }
-function compileCurrent(id){
+async function compileCurrent(job){
+ if(job.id!==version)return
+ if(active){nextJob=job;return}
+ const {id,source,photo}=job
+ active=id
  let archive,first=!worker
+ armWatch(id,runtime&&first?45000:16000)
  try{
+  pdfLibrary().catch(()=>{})
   if(!worker){
-   worker=new Worker(runtime?runtime.compiler:blobURL(workerCode))
-   worker.onerror=e=>unavailable(e.message)
+   const url=await scriptURL('compiler')
+   if(active!==id)return
+   worker=new Worker(url)
+   worker.onerror=crash
    worker.onmessage=onResult
    if(runtime)archive={pack:new URL(runtime.pack,location.href).href,index:runtime.index}
   }
-  armWatch(id,archive?45000:16000);worker.postMessage({source:latex(d),assets:first?assets:null,id,photo:d.noPhoto?null:d.photo,archive})
-  if(runtime)assets=null
- }catch(e){unavailable(e.message)}
+  worker.postMessage({source,assets:first?assets:null,id,photo,archive})
+ }catch(e){if(active===id)unavailable(e)}
 }
+function finishJob(id){
+ if(active!==id)return
+ clearTimeout(watch);active=0
+ const pending=nextJob;nextJob=null
+ if(pending)compileCurrent(pending)
+}
+function stopCompiler(){
+ clearTimeout(watch);clearTimeout(statusTimer);clearTimeout(timer)
+ active=0;nextJob=null;previous=null
+ if(worker){worker.onmessage=null;worker.onerror=null;worker.terminate();worker=null}
+}
+function armWatch(id,delay){
+ clearTimeout(watch)
+ watch=setTimeout(()=>{
+  const stale=id!==version
+  stopCompiler();resetRenderer()
+  if(stale){if(!issue&&!exampleActive)schedule(true);return}
+  if(fitting){d=fitting.original;fitting=null;dialog.close();paint()}
+  explainFailure('timeout')
+ },delay)
+}
+
 function showExample(){
  const {image,pdf,report:details}=runtime.sample
  exampleActive=true;waiting=false;backup=null;report=details
@@ -190,36 +250,67 @@ function resize(){
 let base=Math.min(740,$('#scroll').clientWidth-($('#scroll').clientWidth<600?24:80)),scale=zoom||Math.min(1,($('section').clientHeight-100)/ratio/base)
 $('#pages').style.width=Math.max(0,base*scale)+'px';$('#percent').textContent=Math.round(scale*100)+'%'}
 new ResizeObserver(resize).observe($('section'))
-function schedule(force=false){
-clearTimeout(timer);let id=++version;clearTimeout(watch)
-exampleActive=false;waiting=false
-$('#error').hidden=true
-if(!force)pendingPDF=false
-issue=null;if(!fitting&&badCharacter())return explainFailure('unsupported')
-if(runtime?.sample&&!force&&JSON.stringify(d)===JSON.stringify(sample))return showExample()
-if(runtime&&!force&&!worker&&matchMedia('(max-width:760px)').matches&&!document.body.classList.contains('full')&&tab!=='Check'){
- waiting=true;$('#pdf').disabled=false;$('#status').textContent='Preview ready to load';return
+function schedule(force=false,typing=false){
+ const photo=d.noPhoto?null:d.photo
+ const source=latex(d)
+ if(!force&&!fitting&&previous?.source===source&&previous.photo===photo)return
+ const id=++version
+ clearTimeout(timer);clearTimeout(statusTimer)
+ nextJob=null;previous=null
+ waiting=false;exampleActive=false
+ $('#error').hidden=true
+ if(!force)pendingPDF=false
+ issue=null
+ if(!fitting&&badCharacter())return explainFailure('unsupported')
+ if(source.length>160000)return explainFailure('long')
+ const job={source,photo,id}
+ previous=job
+ if(runtime?.sample&&!force&&JSON.stringify(d)===JSON.stringify(sample))return showExample()
+ if(runtime&&!force&&!worker&&matchMedia('(max-width:760px)').matches&&!document.body.classList.contains('full')&&tab!=='Check'){
+  waiting=true;$('#pdf').disabled=false;$('#status').textContent='Preview ready to load';return
+ }
+ $('#pdf').disabled=true;document.querySelector('[data-act=exports]').disabled=true
+ if(tab==='Check')renderPanel('')
+ const now=performance.now()
+ const delay=typing&&!force?(now-lastTyped<180?280:150):0
+ if(typing)lastTyped=now
+ statusTimer=setTimeout(()=>{
+  $('#status').textContent=runtime&&!worker?'Loading LaTeX…':'Updating preview…'
+  $('.dot').style.background='#b18537'
+ },delay+90)
+ timer=setTimeout(()=>compileCurrent(job),delay)
 }
-$('#pdf').disabled=true;document.querySelector('[data-act=exports]').disabled=true;$('#status').textContent='Compiling…';if(tab==='Check')renderPanel('');$('#error').hidden=true;$('.dot').style.background='#b18537'
-if(runtime&&!worker)$('#status').textContent='Loading LaTeX…'
-timer=setTimeout(()=>compileCurrent(id),force?0:260)}
+
 matchMedia('(max-width:760px)').addEventListener('change',e=>{if(!e.matches&&waiting)schedule(true)})
 function fail(e){return explainFailure(e)}
-async function onResult({data:{pdf,error,id,overflow,loadError}}){
+async function onResult(event){
+ const {id}=event.data
+ if(id!==active)return
+ try{await processPDF(event.data)}finally{finishJob(id)}
+}
+async function processPDF({pdf,error,id,overflow,loadError}){
 if(loadError)return unavailable(loadError)
 if(id!==version)return
-clearTimeout(watch)
 try{
 if(error)throw Error(error)
 let pdfjs
 try{pdfjs=await pdfLibrary()}catch(e){if(id===version)unavailable(e);return}
 if(id!==version)return
-let doc=await pdfjs.getDocument({data:pdf.slice(),isEvalSupported:false}).promise
+if(runtime&&!pdfEngine){
+ port=new Worker(pdfjs.GlobalWorkerOptions.workerSrc,{type:'module'})
+ port.onerror=crash
+ pdfEngine=new pdfjs.PDFWorker({port})
+}
+let doc=await pdfjs.getDocument({data:pdf.slice(),worker:pdfEngine,isEvalSupported:false}).promise
+if(id!==version){await doc.destroy();return}
+if(doc.numPages>24){await doc.destroy();if(fitting){d=fitting.original;fitting=null;dialog.close();paint()}return explainFailure('long')}
+if(fitting)previous=null
 if(continueFit(doc.numPages)){await doc.destroy();return}
 let pages=[],textPages=[],pageLinks=[]
+const scale=Math.min(2.6,Math.max(1.4,window.innerWidth<760?1.6:2.25),Math.sqrt(30000000/(520000*doc.numPages)))
 try{for(let n=1;n<=doc.numPages;n++){
 if(id!==version)return
-let page=await doc.getPage(n),viewport=page.getViewport({scale:2.6}),c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;ratio=c.height/c.width
+let page=await doc.getPage(n),viewport=page.getViewport({scale}),c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;ratio=c.height/c.width
 let text=await page.getTextContent(),line='',prev
 for(let item of text.items){
 if(!item.str)continue
@@ -227,11 +318,11 @@ if(prev&&Math.abs(item.transform[5]-prev.transform[5])>3)line+='\n'
 else if(prev&&item.transform[4]-prev.transform[4]-prev.width>2)line+=' '
 line+=item.str;prev=item
 }
-textPages.push(line);await page.render({canvasContext:c.getContext('2d'),viewport}).promise;const links=await annotations(page,viewport);pageLinks.push(links);pages.push(previewPage(c,links))
+textPages.push(line);await page.render({canvasContext:c.getContext('2d'),viewport}).promise;const links=await annotations(page,viewport);pageLinks.push(links);pages.push(previewPage(c,links));page.cleanup()
 }}finally{await doc.destroy()}
 if(id!==version)return
 report={overflow,links:pageLinks[0],pages:pages.length,text:textPages.join('\n')};$('#plain').innerHTML=textPages.map((v,i)=>'<strong>Page '+(i+1)+'</strong><pre>'+esc(v)+'</pre>').join('')
-$('#pages').replaceChildren(...pages);resize();backup=pdf;waiting=false;$('.dot').style.background='';$('#pdf').disabled=false;document.querySelector('[data-act=exports]').disabled=false;$('#status').textContent='Compiled';$('#words').textContent=(report.text.match(/\S+/g)||[]).length+' words';$('#paper').textContent=d.paper;if(tab==='Check')renderPanel('');$('#count').textContent=pages.length+(pages.length===1?' page':' pages');if(pendingPDF){pendingPDF=false;savePDF()}
+clearTimeout(statusTimer);recoveries=0;$('#pages').querySelectorAll('canvas').forEach(c=>{c.width=c.height=0});$('#pages').replaceChildren(...pages);resize();backup=pdf;waiting=false;$('.dot').style.background='';$('#pdf').disabled=false;document.querySelector('[data-act=exports]').disabled=false;$('#status').textContent='Compiled';$('#words').textContent=(report.text.match(/\S+/g)||[]).length+' words';$('#paper').textContent=d.paper;if(tab==='Check')renderPanel('');$('#count').textContent=pages.length+(pages.length===1?' page':' pages');if(pendingPDF){pendingPDF=false;savePDF()}
 }catch(e){if(id===version){if(runtime&&/worker|fetch|import/i.test(String(e)))return unavailable(e);if(fitting){d=fitting.original;fitting=null;dialog.close();update()}else fail(e)}}}
 let report={},fitting=null
 setupEditing()
@@ -265,9 +356,10 @@ const titles={Content:'Resume content',Layout:'Style & layout',Check:'Resume che
 let action=tab==='Content'&&open!==-2?btn('collapse','ChevronsDownUp','Collapse all','subtle'):tab==='Files'?btn('rename','Pencil','Rename','subtle'):''
 if(tab==='Check')body='<div class="panel checks">'+review(true)+'</div>'
 if(tab==='Files')body='<div class=panel>'+library(true)+'</div><div class=sectionLabel>Import & export</div><div class=panel>'+btn('import','Upload','Import JSON')+btn('texImport','FileCode','Import LaTeX')+btn('json','FileJson','Save editable JSON')+btn('tex','CodeXml','Download LaTeX')+'</div>'
-if(tab==='Settings')body='<div class=panel>'+btn('privacy','ShieldCheck','Privacy on this device')+'</div><div class=sectionLabel>Appearance</div><div class=panel>'+btn('theme',document.body.classList.contains('dark')?'Sun':'Moon',document.body.classList.contains('dark')?'Use light mode':'Use dark mode')+'</div><div class=sectionLabel>Local storage</div><div class=panel><p class=tiny>Your resumes and photos stay in this browser. Save a JSON copy before clearing browsing data or changing devices.</p>'+btn('json','FileJson','Back up this resume')+btn('tab:Files','Files','Manage resumes')+'</div><div class=sectionLabel>Example</div><div class=panel>'+btn('sample','RotateCcw','Open example resume')+'</div>'
+if(tab==='Settings')body='<div class=panel>'+btn('privacy','ShieldCheck','Privacy on this device')+(runtime?btn('offline','CloudDownload','Offline access'):'')+'</div><div class=sectionLabel>Appearance</div><div class=panel>'+btn('theme',document.body.classList.contains('dark')?'Sun':'Moon',document.body.classList.contains('dark')?'Use light mode':'Use dark mode')+'</div><div class=sectionLabel>Local storage</div><div class=panel><p class=tiny>Your resumes and photos stay in this browser. Save a JSON copy before clearing browsing data or changing devices.</p>'+btn('json','FileJson','Back up this resume')+btn('tab:Files','Files','Manage resumes')+'</div><div class=sectionLabel>Example</div><div class=panel>'+btn('sample','RotateCcw','Open example resume')+'</div>'
 $('#form').innerHTML='<div class="row panelTitle"><h2 class=grow>'+titles[tab]+'</h2>'+action+'</div>'+body
 }
+
 
 
 

@@ -46,3 +46,14 @@ Dates can be typed or selected with the calendar button. The toolbar in bullets,
 The compiler watchdog allows 45 seconds to load the hosted data archive and 16 seconds for subsequent compilation. Retry starts a fresh worker. Use node editor-test.cjs with Chrome installed after npm run offline to test editing, recovery and narrow viewports.
 
 Projects accept an optional github.com/owner/repo URL or owner/repo shorthand. The PDF includes a GitHub link beside the title. The preview places accessible links over the corresponding PDF rectangles. Run node links-test.cjs after npm run offline to check the preview and download.
+
+## Performance and reliability
+
+Use Settings → Offline access on HTTPS or localhost to save a release for disconnected use. Only app files from the generated sw.js manifest are cached, including the example, fonts and runtime. This is optional. After enabling, wait for confirmation before disconnecting. Updates take effect after older tabs close. Use Remove offline files to unregister the worker and remove its caches. Browser storage eviction can affect offline availability. Standalone index.html still runs without installing anything.
+
+The web build packs the TeX format in reversible 32 KiB blocks. Worker and renderer code are compressed binary assets and require browser gzip decompression and blob workers. Do not apply a Content-Encoding: gzip header to the .bin files themselves. If adding a CSP, account for same-origin resources and blob scripts/workers. The PDF renderer and compiler are reused during edits. One pending job supersedes older pending edits. For memory protection the preview limits input to 160,000 generated TeX characters and 24 pages, and bounds total canvas pixels. JSON imports are capped at 2.5 MB, 100 sections and 500 entries.
+
+Run npm run offline and npm run build before npm run test:all. The suite requires Chrome. Set BROWSER_CHANNEL=msedge to run the hosted suite (npm test) in Edge. npm run benchmark measures localhost loading, end-to-end preview readiness for one cold and seven warm edits, compiler worker response times, and rename jobs. The test server serves actual file bytes without HTTP compression. Device and network conditions affect real-world timings.
+
+Currency symbols ₹, £, €, ¥ use INR, GBP, EUR, JPY in the generated PDF. The original strings stay in the editor. Common accents use PDF ActualText for compatible readers. Some text extractors still separate accents. Full multilingual support is outside the bundled fonts.
+

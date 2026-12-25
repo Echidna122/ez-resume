@@ -23,18 +23,22 @@ const [start,rest]=code('shell.html').split('<style>')
 const [styles,end]=rest.split('</style>')
 const css=styles.replace('THEMECSS',code('theme.css')).replace('@font-face{','@font-face{font-display:swap;')
 const inline=(mime,bytes)=>'data:'+mime+';base64,'+bytes.toString('base64')
+const emitted=[]
 function emit(name,ext,bytes){
  const path='static/'+name+'-'+hash(bytes).slice(0,16)+'.'+ext
- fs.writeFileSync('dist/'+path,bytes)
+ emitted.push('./'+path);fs.writeFileSync('dist/'+path,bytes)
  return './'+path
 }
 if(web){
  fs.mkdirSync('dist/static',{recursive:true})
  // Binary package avoids base64 inflation. Each table entry identifies a contiguous byte range.
+ const pack=require('./pack.cjs')
+ files['latex.fmt']=pack(files['latex.fmt'])
+ const scriptPack=(name,data)=>emit(name,'bin',gzipSync(data,{level:9}))
  const index=Object.entries(files).map(([key,value])=>[key,value.length])
  const archive=gzipSync(Buffer.concat(Object.values(files)),{level:9})
- const runtime={index,pack:emit('tex','bin',archive),compiler:emit('compiler','js',compiler),
-  pdf:emit('pdf','mjs',pdf),renderer:emit('renderer','mjs',renderer)}
+ const runtime={index,pack:emit('tex','bin',archive),compiler:scriptPack('compiler',compiler),
+  pdf:scriptPack('pdf',pdf),renderer:scriptPack('renderer',renderer)}
  if(fs.existsSync('sample/version')&&code('sample/version').trim()===hash(code('resume.js'))){
   runtime.sample={image:emit('example','webp',read('sample/preview.webp')),pdf:emit('example','pdf',read('sample/resume.pdf')),report:JSON.parse(code('sample/text.json'))}
  }
@@ -43,7 +47,11 @@ if(web){
  const face=emit('inter','woff2',font)
  const sheet=emit('editor','css',es.transformSync(css.replace('data:font/woff2;base64,FONTDATA','./'+face.split('/').pop()),{loader:'css',minify:true}).code)
  const html=start+'<link rel="stylesheet" href="'+sheet+'">'+end.replace('<script>APPDATA</script>','<script src="'+js+'"></script>')
- fs.writeFileSync('dist/index.html',html.replaceAll('LOGODATA',emit('ez','png',logo)))
+ const page=html.replaceAll('LOGODATA',emit('ez','png',logo))
+ fs.writeFileSync('dist/index.html',page)
+ const sw=code('offline-worker.js')
+ const version=hash(page+sw).slice(0,16)
+ fs.writeFileSync('dist/sw.js','const CACHE="ezresume-'+version+'", FILES='+JSON.stringify(['./',...emitted])+';\n'+sw)
 }else{
  const encoded=Object.fromEntries(Object.entries(files).map(([k,v])=>[k,v.toString('base64')]))
  const pre='const runtime=null,icons='+JSON.stringify(icons)+';\nlet assets='+JSON.stringify(encoded)+',workerCode='+JSON.stringify(compiler)+',pdfCode='+JSON.stringify(pdf.toString())+',pdfWorker='+JSON.stringify(renderer.toString())+';\n'

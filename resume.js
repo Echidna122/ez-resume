@@ -6,7 +6,20 @@ const sample={title:'My Resume',name:'Alex Morgan',email:'alex@morgan.dev',phone
 {type:'Education',title:'Education',items:[['University of California, Berkeley','B.S. in Computer Science','Aug 2016 – May 2020','Berkeley, CA',['GPA: 3.8/4.0  |  Coursework: Algorithms, Distributed Systems, Machine Learning']]]},
 {type:'Projects',title:'Projects',items:[['DevBoard','React, TypeScript, Node.js','2024','',['Built an open-source developer dashboard that brings GitHub issues and pull requests into a single workspace.','Implemented real-time updates using WebSockets and deployed to AWS.']],['QueryKit','Python, FastAPI, Docker','2023','',['Created a SQL profiling tool that flags slow queries and suggests indexes for PostgreSQL.']]]},
 {type:'Skills',title:'Technical Skills',items:[['Languages','Python, Go, JavaScript, TypeScript, SQL, Java'],['Frameworks','React, Node.js, FastAPI, Express'],['Tools & Platforms','AWS, Docker, Kubernetes, PostgreSQL, Redis, Git']]}]}
-function escapeTex(s){return s.replace(/[\\{}$&#_%~^<>|“”’‘–—…•\n]/g,c=>({'\\':R`\textbackslash{}`,'~':R`\textasciitilde{}`,'^':R`\textasciicircum{}`,'<':R`\textless{}`,'>':R`\textgreater{}`,'|':R`\textbar{}`,'“':'\x60\x60','”':"''",'’':"'",'‘':'\x60','–':'--','—':'---','…':'...','•':'-', '\n':' '})[c]||'\\'+c)}
+function escapeTex(s){
+ const text=s.normalize('NFC').replace(/[₹€£¥−×  ]/g,c=>({'₹':'INR ','€':'EUR ','£':'GBP ','¥':'JPY ','−':'-','×':' x '})[c]||' ')
+ const symbols={'→':33,'←':32,'⇒':41,'·':1,'•':15,'±':6}
+ return text.replace(/[\\{}$&#_%~^<>|“”’‘–—…•·±→←⇒\n\u00C0-\u017f]/g,c=>{
+  if(symbols[c])return '{\\font\\resumesym=cmsy10\\resumesym\\char'+symbols[c]+'}'
+  if(c.charCodeAt(0)>=192&&c.charCodeAt(0)<=383){
+   // Preserve the original Unicode letter for PDF readers that honor ActualText.
+   const utf16=c.charCodeAt(0).toString(16).padStart(4,'0')
+   return '\\leavevmode\\hbox{\\pdfliteral direct{/Span << /ActualText <FEFF'+utf16+'> >> BDC}'+c+'\\pdfliteral direct{EMC}}'
+  }
+  return ({'\\':'\\textbackslash{}','~':'\\textasciitilde{}','^':'\\textasciicircum{}','<':'\\textless{}','>':'\\textgreater{}','|':'\\textbar{}','“':'\x60\x60','”':"''",'’':"'",'‘':'\x60','–':'--','—':'---','…':'...', '\n':' '})[c]||'\\'+c
+ })
+}
+
 function repositoryURL(value=''){
  const path=value.trim().replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i,'').replace(/^git@github\.com:/i,'').replace(/\/$/,'').replace(/\.git$/i,'')
  if(!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?\/[a-zA-Z0-9_.-]{1,100}$/.test(path)||/\/\.{1,2}$/.test(path))return ''
@@ -126,5 +139,6 @@ for(let line of bullets.filter(Boolean))t+=R`\vspace{${d.style==="Compact"?1:3}p
 })}
 return t+'\\end{document}\n'
 }
+
 
 

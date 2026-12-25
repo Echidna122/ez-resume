@@ -115,19 +115,6 @@ function setupEditing(){
 }
 
 let watch,issue
-function stopCompiler(){
- clearTimeout(watch)
- if(worker){worker.onmessage=null;worker.onerror=null;worker.terminate();worker=null}
-}
-function armWatch(id,delay){
- clearTimeout(watch)
- watch=setTimeout(()=>{
-  if(id!==version)return
-  stopCompiler()
-  if(fitting){d=fitting.original;fitting=null;dialog.close();paint()}
-  explainFailure('timeout')
- },delay)
-}
 function badCharacter(symbol){
  issue=null
  function check(v,path,title,section=-1,entry=-1){
@@ -169,15 +156,17 @@ function locateProblem(){
  }else{const i=el.value.indexOf(char);if(i>=0)el.setSelectionRange(i,i+char.length)}
 }
 function explainFailure(reason){
- clearTimeout(watch)
+ clearTimeout(statusTimer);previous=null
  pendingPDF=false
  $('#pdf').disabled=true
  $('#status').textContent='Preview paused';$('.dot').style.background='#b04b34'
  let message='Could not create the PDF. Check the most recent edit for unsupported symbols or a long link.'
- const match=String(reason).match(/Unicode character (.)/u);if(match)badCharacter(match[1]);if(reason==='timeout')message='The compiler took too long. Retry to start a fresh compiler.'
+ const match=String(reason).match(/Unicode character (.)/u);if(match)badCharacter(match[1]);if(reason==='crash')message='The compiler stopped. Your edits are still here. Retry to start a new worker.'
+ if(reason==='long')message='This resume is too large for the preview. Shorten it or hide some sections.'
+ if(reason==='timeout')message='The compiler took too long. Retry to start a fresh compiler.'
  if(issue)message=issue.title+' contains an unsupported character ('+(issue.char.trim()||'space')+', U+'+issue.char.codePointAt(0).toString(16).toUpperCase()+'). Replace it to resume preview.'
  else if(/Unicode character/.test(String(reason)))message='This font cannot print one of your characters. Check the last edit or try a Latin spelling.'
- const html='<span>'+esc(message)+'</span>'+(issue?btn('locate','Search','Find character'):btn('retry','RefreshCw','Retry'))+(past.length?btn('undo','Undo2','Undo'):'')
+ const html='<span>'+esc(message)+'</span>'+(issue?btn('locate','Search','Find character')+btn('removeChar','X','Remove character'):btn('retry','RefreshCw','Retry'))+(past.length?btn('undo','Undo2','Undo'):'')
  $('#error').hidden=false;$('#error').innerHTML=html
  if(tab==='Check')$('#form').innerHTML='<h2>Resume check</h2><p>Resolve the preview error to continue.</p>'
 }
@@ -213,5 +202,50 @@ function previewPage(media,links=[]){
   sheet.append(a)
  }
  return sheet
+}
+
+
+function removeProblem(){
+ if(!issue)return
+ const {path,char}=issue
+ const parts=path.split('.'),key=parts.pop()
+ const parent=parts.reduce((obj,k)=>obj[k],d)
+ record()
+ const v=parent[key]
+ const remove=text=>text.replace(char,'').replace(/\uFE0F/g,'')
+ if(v.startsWith(runPrefix)){
+  const runs=segments(v)
+  for(const span of runs){if(span[0].includes(char)){span[0]=remove(span[0]);break}}
+  parent[key]=runs.some(r=>r[0])?runPrefix+JSON.stringify(runs):''
+ }else parent[key]=remove(v)
+ update()
+}
+async function offlineSettings(){
+ if(!navigator.serviceWorker||!window.caches)return modal('Offline access','This browser does not support offline caching here. You can still use the standalone HTML version.')
+ const reg=await navigator.serviceWorker.getRegistration('./')
+ const enabled=reg?.active?.scriptURL===new URL('sw.js',location.href).href
+ modal('Offline access','<p>'+(enabled?'App files are saved for offline use.':'Save the editor, compiler, fonts and PDF tools on this device to use without a connection.')+'</p><p class=tiny>This optional cache contains only app files. Clearing it keeps your saved resumes. Your browser may reclaim storage.</p>'+(enabled?btn('disableOffline','CloudOff','Remove offline files','border'):btn('enableOffline','CloudDownload','Save for offline use','primary')))
+}
+async function changeOffline(enable){
+ modal('Offline access','<p>Updating offline files…</p>')
+ try{
+  if(enable){
+   const reg=await navigator.serviceWorker.register('./sw.js',{scope:'./'})
+   const sw=reg.installing||reg.waiting||reg.active
+   if(!sw)throw Error()
+   if(sw.state!=='activated')await new Promise((resolve,reject)=>{
+    const timeout=setTimeout(reject,60000)
+    sw.onstatechange=()=>{
+     if(sw.state==='activated'){clearTimeout(timeout);resolve()}
+     if(sw.state==='redundant'){clearTimeout(timeout);reject()}
+    }
+   })
+  }else{
+   const reg=await navigator.serviceWorker.getRegistration('./')
+   if(reg?.active?.scriptURL===new URL('sw.js',location.href).href)await reg.unregister()
+   for(const name of await caches.keys())if(name.startsWith('ezresume-'))await caches.delete(name)
+  }
+  modal('Offline access',enable?'Ready to use offline in this browser.':'Offline files removed. Saved resumes are unchanged.')
+ }catch{modal('Offline access','Could not update offline files. Check the connection and browser storage permissions, then try again.')}
 }
 
