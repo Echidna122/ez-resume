@@ -244,3 +244,4 @@ legend{font-weight:600;font-size:13px}
 .pdfLink:hover,.pdfLink:focus-visible{outline:2px solid #258568;background:#45b99529}
 
 .pdfPage .repoIcon{box-shadow:none}.repoIcon:before{content:"";position:absolute;inset:-3px}
+.credit{text-align:center;color:var(--gray);font-size:13px;margin:26px 0 6px}.credit a{color:var(--blue);font-weight:600;text-underline-offset:3px}.credit a:hover{text-decoration-thickness:2px}

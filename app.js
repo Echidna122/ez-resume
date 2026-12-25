@@ -357,6 +357,7 @@ let action=tab==='Content'&&open!==-2?btn('collapse','ChevronsDownUp','Collapse 
 if(tab==='Check')body='<div class="panel checks">'+review(true)+'</div>'
 if(tab==='Files')body='<div class=panel>'+library(true)+'</div><div class=sectionLabel>Import & export</div><div class=panel>'+btn('import','Upload','Import JSON')+btn('texImport','FileCode','Import LaTeX')+btn('json','FileJson','Save editable JSON')+btn('tex','CodeXml','Download LaTeX')+'</div>'
 if(tab==='Settings')body='<div class=panel>'+btn('privacy','ShieldCheck','Privacy on this device')+(runtime?btn('offline','CloudDownload','Offline access'):'')+'</div><div class=sectionLabel>Appearance</div><div class=panel>'+btn('theme',document.body.classList.contains('dark')?'Sun':'Moon',document.body.classList.contains('dark')?'Use light mode':'Use dark mode')+'</div><div class=sectionLabel>Local storage</div><div class=panel><p class=tiny>Your resumes and photos stay in this browser. Save a JSON copy before clearing browsing data or changing devices.</p>'+btn('json','FileJson','Back up this resume')+btn('tab:Files','Files','Manage resumes')+'</div><div class=sectionLabel>Example</div><div class=panel>'+btn('sample','RotateCcw','Open example resume')+'</div>'
+if(tab==='Settings')body+='<p class=credit>made by <a href="https://tushyaansh-portfolio.vercel.app/" target="_blank" rel="noopener noreferrer">Tushyaansh</a> :)</p>'
 $('#form').innerHTML='<div class="row panelTitle"><h2 class=grow>'+titles[tab]+'</h2>'+action+'</div>'+body
 }
 
