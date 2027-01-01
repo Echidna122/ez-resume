@@ -118,8 +118,11 @@ let watch,issue
 function badCharacter(symbol){
  issue=null
  function check(v,path,title,section=-1,entry=-1){
-  const hit=symbol?(v.includes(symbol)?[symbol]:null):v.match(/[\p{Extended_Pictographic}\u200b\u200d\u2028\u2029\uFE0F]|[^\u0000-\uFFFF]/u)
-  if(hit&&!issue)issue={char:hit[0],path,title,section,entry}
+  if(issue)return
+  const char=symbol?(v.includes(symbol)?symbol:null):
+   v.match(/[\p{Extended_Pictographic}\u200d]|[^\u0000-\uFFFF]/gu)?.find(c=>
+    !Object.hasOwn(symbolSlots,c)&&!Object.hasOwn(substitutions,c))
+  if(char)issue={char,path,title,section,entry}
  }
  for(const k of ['name','email','phone','website','location','linkedin','github'])check(d[k],k,'Personal details')
  d.sections.forEach((s,i)=>{
@@ -130,8 +133,9 @@ function badCharacter(symbol){
    if(s.excluded?.[j])return
    a.forEach((v,k)=>{
     const q=p+'items.'+j+'.'+k,label=(s.title||'Section')+' · entry '+(j+1)
-    if(Array.isArray(v))v.forEach((text,l)=>check(text,q+'.'+l,label+' · bullet '+(l+1),i,j))
-    else check(v,q,label,i,j)
+    // Check only text printed on the page. Link destinations are URL encoded.
+    if(Array.isArray(v))v.forEach((text,l)=>check(plainText(text),q+'.'+l,label+' · bullet '+(l+1),i,j))
+    else if(k!==5)check(s.type==='Summary'||(s.type==='Skills'&&k===1)?plainText(v):v,q,label,i,j)
    })
   })
  })
@@ -161,7 +165,9 @@ function explainFailure(reason){
  $('#pdf').disabled=true
  $('#status').textContent='Preview paused';$('.dot').style.background='#b04b34'
  let message='Could not create the PDF. Check the most recent edit for unsupported symbols or a long link.'
- const match=String(reason).match(/Unicode character (.)/u);if(match)badCharacter(match[1]);if(reason==='crash')message='The compiler stopped. Your edits are still here. Retry to start a new worker.'
+ const match=String(reason).match(/Unicode character .*?\(U\+([0-9A-F]{4,6})\)/i)
+ if(match)badCharacter(String.fromCodePoint(parseInt(match[1],16)))
+ if(reason==='crash')message='The compiler stopped. Your edits are still here. Retry to start a new worker.'
  if(reason==='long')message='This resume is too large for the preview. Shorten it or hide some sections.'
  if(reason==='timeout')message='The compiler took too long. Retry to start a fresh compiler.'
  if(issue)message=issue.title+' contains an unsupported character ('+(issue.char.trim()||'space')+', U+'+issue.char.codePointAt(0).toString(16).toUpperCase()+'). Replace it to resume preview.'

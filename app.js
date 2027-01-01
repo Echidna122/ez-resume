@@ -14,7 +14,45 @@ for(let a of s.items)if(!Array.isArray(a)||(s.type==='Projects'?!([5,6].includes
 if(x.photo!=null&&(typeof x.photo!=='string'||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(x.photo)||x.photo.length>650000))throw Error()
 if(x.side!=null&&!['Left','Right'].includes(x.side)||x.portraitSize!=null&&![19,24,29].includes(x.portraitSize))throw Error()
 return x}
-try{d=validate(JSON.parse(localStorage.getItem(key)))}catch{}
+// Keep the last value we read or wrote so a stale tab cannot silently replace it.
+let savedDraft=null,unreadable=false
+const saveNotice=document.createElement('div')
+saveNotice.id='saveNotice'
+saveNotice.setAttribute('role','alert')
+saveNotice.hidden=true
+$('aside').prepend(saveNotice)
+try{
+ savedDraft=localStorage.getItem(key)
+ if(savedDraft!==null)d=validate(JSON.parse(savedDraft))
+}catch{unreadable=savedDraft!==null}
+function saveWarning(message){
+ $('#saved').textContent='Autosave paused'
+ saveNotice.hidden=false
+ saveNotice.innerHTML=message+' '+btn('json','Download','Back up edits')+
+  (unreadable?btn('recoverDraft','FileJson','Download original'):'')
+ return false
+}
+function currentDraft(){
+ if(unreadable)return saveWarning('The saved draft could not be opened. The original is still stored.')
+ if(localStorage.getItem(key)!==savedDraft)return saveWarning('Another tab changed this resume. Back up your edits before reloading.')
+ return true
+}
+function saveDraft(next){
+ try{
+  if(!currentDraft())return false
+  const data=JSON.stringify(next)
+  if(data!==savedDraft)localStorage.setItem(key,data)
+  savedDraft=data
+  saveNotice.hidden=true
+  $('#saved').innerHTML=icon('CloudCheck')+'Saved locally'
+  return true
+ }catch{return saveWarning('Browser storage is full or unavailable. Edits are only in this tab.')}
+}
+window.addEventListener('storage',e=>{
+ if(e.key===key||e.key===null){
+  try{currentDraft()}catch{saveWarning('Browser storage is unavailable. Back up your edits.')}
+ }
+})
 function field(path,label,wide=false,placeholder='',lines=false){
 if(lines)return richField(path,label)
 let v=path.split('.').reduce((a,b)=>a[b],d)
@@ -32,7 +70,7 @@ h+='<div class=inner><div class=row><div class=grow>'+field(p+'title','Section t
 s.items.forEach((a,j)=>{
 let q=p+'items.'+j+'.',l=({Education:['Institution','Degree'],Experience:['Job title','Company'],Projects:['Project','Technologies'],Skills:['Category','Skills']})[s.type]||['Heading','Subheading']
 let folded=folds.get(a)??j>0
-h+='<div class="entry '+(folded?'folded ':'')+(s.excluded?.[j]?'omitted':'')+'" draggable=true data-drag="e:'+j+'"><div class=row>'+grip+'<button class="fold grow" data-act="fold:'+j+'" aria-expanded="'+(!folded)+'">'+icon(folded?'ChevronRight':'ChevronDown')+'<strong>'+esc(plainText(a[0])||'Entry '+(j+1))+'</strong></button>'+btn('visibility:'+j,s.excluded?.[j]?'EyeOff':'Eye','','visibility',s.excluded?.[j]?'Include in resume':'Hide from resume')+btn('duplicate:'+j,'Copy','','','Duplicate entry')+btn('earlier:'+j,'ArrowUp','','','Move up')+btn('later:'+j,'ArrowDown','','','Move down')+btn('remove:'+j,'Trash2','','danger','Remove entry')+'</div><div class=fields>'+(s.type==='Summary'?field(q+0,'Paragraph',true,'',true):field(q+0,l[0],true)+field(q+1,l[1],true,'',skill))
+h+='<div class="entry '+(folded?'folded ':'')+(s.excluded?.[j]?'omitted':'')+'" draggable=true data-drag="e:'+j+'"><div class=row>'+grip+'<button class="fold grow" data-act="fold:'+j+'" aria-expanded="'+(!folded)+'">'+icon(folded?'ChevronRight':'ChevronDown')+'<strong>'+esc((s.type==='Summary'?plainText(a[0]):a[0])||'Entry '+(j+1))+'</strong></button>'+btn('visibility:'+j,s.excluded?.[j]?'EyeOff':'Eye','','visibility',s.excluded?.[j]?'Include in resume':'Hide from resume')+btn('duplicate:'+j,'Copy','','','Duplicate entry')+btn('earlier:'+j,'ArrowUp','','','Move up')+btn('later:'+j,'ArrowDown','','','Move down')+btn('remove:'+j,'Trash2','','danger','Remove entry')+'</div><div class=fields>'+(s.type==='Summary'?field(q+0,'Paragraph',true,'',true):field(q+0,l[0],true)+field(q+1,l[1],true,'',skill))
 if(s.type==='Projects')h+=repoField(q,a[5])
 if(!skill&&s.type!=='Summary')h+=dateField(q)+field(q+3,'Location')+a[4].map((v,k)=>bulletField(q,j,k)).join('')+btn('bullet:'+j,'Plus','Add bullet','link')
 h+='</div></div>'})
@@ -49,13 +87,13 @@ future=[];last=path;stamp=Date.now()}
 function update(redraw=true,typing=false){
 if(redraw)paint()
 $('#undo').disabled=!past.length;$('#redo').disabled=!future.length
-try{localStorage.setItem(key,JSON.stringify(d));$('#saved').innerHTML=icon('CloudCheck')+'Saved locally'}catch{$('#saved').textContent='Use JSON to save'}
+saveDraft(d)
 schedule(false,typing)}
 $('#form').oninput=e=>{let target=e.target.closest('[data-path]');let path=target?.dataset.path;if(!path)return
 record(path);let ar=path.split('.'),k=ar.pop(),v=target.isContentEditable?readRich(target):target.value
-ar.reduce((a,b)=>a[b],d)[k]=typeof d[k]==='number'?Number(v):v
+ar.reduce((a,b)=>a[b],d)[k]=typeof d[k]==='number'||k==='portraitSize'?Number(v):v
 if(target.closest('.repo'))target.closest('.repo').querySelector('.repoInfo').innerHTML=repoFeedback(v)
-if(path.endsWith('.0')&&path.split('.').length===5)document.querySelectorAll('.entry strong')[Number(path.split('.')[3])].textContent=plainText(v)||'Entry '+(1+Number(path.split('.')[3]))
+if(path.endsWith('.0')&&path.split('.').length===5)document.querySelectorAll('.entry strong')[Number(path.split('.')[3])].textContent=(d.sections[open].type==='Summary'?plainText(v):v)||'Entry '+(1+Number(path.split('.')[3]))
 if(k==='title')document.querySelectorAll('.head .truncate')[open+1].textContent=v
 update(false,target.tagName!=='SELECT')}
 function modal(title,body){dialog.innerHTML='<div class=row><h3 class=grow>'+title+'</h3>'+btn('close','X','','','Close')+'</div>'+body;dialog.showModal()}
@@ -95,9 +133,19 @@ case 'disableOffline':return changeOffline(false)
 case 'locate':return locateProblem()
 case 'retry':stopCompiler();return schedule(true)
 case 'pdf':return savePDF()
+case 'recoverDraft':if(unreadable)download(savedDraft,'json','application/json');return
+case 'recoverLibrary':return download(librarySnapshot,'json','application/json')
 case 'json':return download(JSON.stringify(d,null,2),'json','application/json')
 case 'tex':return exportSource()
 case 'import':return $('#import').click()
+case 'blank':case 'sample':{
+ const next=structuredClone(sample)
+ if(a==='blank'){
+  for(let k of ['name','phone','email','website','github','linkedin','location'])next[k]=''
+  next.sections=[];next.title='Untitled Resume'
+ }
+ return startResume(next)
+}
 case 'add':return modal('Add section',Object.keys(types).map(k=>btn('new:'+k,types[k],k)).join(''))
 case 'undo':case 'redo':{let undo=a==='undo',list=undo?past:future;if(!list.length)return;(undo?future:past).push(d);d=list.pop();last='';if(open>=d.sections.length)open=-1;update();return}
 }
@@ -108,7 +156,6 @@ case 'visibility':s.excluded??=s.items.map(()=>false);s.excluded[j]=!s.excluded[
 case 'duplicate':s.excluded?.splice(j+1,0,false);s.items.splice(j+1,0,structuredClone(s.items[j]));break
 case 'rise':case 'fall':move(s.items[j][4],+y,+y+(a==='rise'?-1:1));break
 case 'saveName':d.title=$('#newname').value.trim()||'Resume';break
-case 'blank':case 'sample':if(!stash())return;d=structuredClone(sample);if(a==='blank'){for(let k of ['name','phone','email','website','github','linkedin','location'])d[k]='';d.sections=[];d.title='Untitled Resume'}open=-1;tab='Content';break
 case 'new':open=d.sections.push({type:x,title:x,items:[empty(x)]})-1;break
 case 'delete':d.sections.splice(open,1);open=-2;break
 case 'hide':s.hidden=!s.hidden;break
@@ -124,7 +171,14 @@ if(a==='new'||a==='entry'||a==='bullet'){let el=a==='new'?$('.inner input'):a===
 })
 document.onkeydown=e=>{if(dialog.open){if(e.key==='Enter')$('#newname')?.nextElementSibling.firstElementChild.click();return}
 if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())&&!e.target.matches('input,textarea,[contenteditable]')){e.preventDefault();$(e.shiftKey||e.key==='y'?'#redo':'#undo').click()}}
-$('#import').onchange=async e=>{try{if(e.target.files[0].size>2500000)throw Error();const next=validate(JSON.parse(await e.target.files[0].text()));if(!stash())return;record();d=next;open=-1;tab='Content';update()}catch{modal('Import failed','Choose a valid ez-resume or Folio JSON file.')}e.target.value=''}
+$('#import').onchange=async e=>{
+ const file=e.target.files[0];e.target.value=''
+ if(!file)return
+ try{
+  if(file.size>2500000)throw Error()
+  startResume(validate(JSON.parse(await file.text())))
+ }catch{modal('Import failed','Choose a valid ez-resume or Folio JSON file.')}
+}
 document.ondragstart=e=>{if(e.target.closest('.rich')){e.preventDefault();return}drag=e.target.dataset.drag;if(!drag)return;e.dataTransfer.setData('text/plain',drag)}
 document.ondragover=e=>{if(!drag)return;let t=e.target.closest('[data-drag^="'+drag[0]+'"]');document.querySelectorAll('.drop').forEach(el=>el.classList.remove('drop'));if(t){e.preventDefault();t.classList.add('drop')}}
 document.ondragend=()=>{drag=null;$('.drop')?.classList.remove('drop')}
@@ -177,6 +231,7 @@ function unavailable(reason){
  $('#error').hidden=false
  $('#error').innerHTML='Could not load preview files. Check your connection. '+btn('retry','RefreshCw','Retry')
  $('#pdf').disabled=false
+ if(tab==='Check')renderPanel('')
  $('.dot').style.background='#b04b34'
 }
 async function compileCurrent(job){
@@ -288,6 +343,26 @@ async function onResult(event){
  if(id!==active)return
  try{await processPDF(event.data)}finally{finishJob(id)}
 }
+// PDF.js returns our 7pt raised and lowered glyphs as separate text runs.
+// Keep them on the baseline of the surrounding text and preserve numeric meaning.
+function pageText(items){
+ let line='',prev,baseline,bodyHeight
+ for(const item of items){
+  if(!item.str)continue
+  const [,,,,x,y]=item.transform
+  const small=Math.abs(item.height-7)<.1
+  const offset=y-(baseline??y)
+  const script=small&&baseline!=null&&Math.abs(offset)<=.5*bodyHeight
+  if(prev&&Math.abs(offset)>3&&!script)line+='\n'
+  else if(prev&&x-prev.transform[4]-prev.width>2)line+=' '
+  if(!script){baseline=y;bodyHeight=item.height}
+  if(small&&item.str==='◦')line+='°'
+  else if(script&&offset)line+=item.str.replace(/\d/g,n=>(offset>0?superDigits:subDigits)[n])
+  else line+=item.str
+  prev=item
+ }
+ return line
+}
 async function processPDF({pdf,error,id,overflow,loadError}){
 if(loadError)return unavailable(loadError)
 if(id!==version)return
@@ -311,14 +386,8 @@ const scale=Math.min(2.6,Math.max(1.4,window.innerWidth<760?1.6:2.25),Math.sqrt(
 try{for(let n=1;n<=doc.numPages;n++){
 if(id!==version)return
 let page=await doc.getPage(n),viewport=page.getViewport({scale}),c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;ratio=c.height/c.width
-let text=await page.getTextContent(),line='',prev
-for(let item of text.items){
-if(!item.str)continue
-if(prev&&Math.abs(item.transform[5]-prev.transform[5])>3)line+='\n'
-else if(prev&&item.transform[4]-prev.transform[4]-prev.width>2)line+=' '
-line+=item.str;prev=item
-}
-textPages.push(line);await page.render({canvasContext:c.getContext('2d'),viewport}).promise;const links=await annotations(page,viewport);pageLinks.push(links);pages.push(previewPage(c,links));page.cleanup()
+const text=await page.getTextContent()
+textPages.push(pageText(text.items));await page.render({canvasContext:c.getContext('2d'),viewport}).promise;const links=await annotations(page,viewport);pageLinks.push(links);pages.push(previewPage(c,links));page.cleanup()
 }}finally{await doc.destroy()}
 if(id!==version)return
 report={overflow,links:pageLinks[0],pages:pages.length,text:textPages.join('\n')};$('#plain').innerHTML=textPages.map((v,i)=>'<strong>Page '+(i+1)+'</strong><pre>'+esc(v)+'</pre>').join('')

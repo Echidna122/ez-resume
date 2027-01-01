@@ -4,6 +4,8 @@ header{height:68px;padding:0 28px;gap:12px}
 .brand svg{width:33px;height:36px}
 .brand em{font-style:normal;color:#138568}
 #saved{color:#54746a}#saved svg{color:#168361}
+#saveNotice{flex:none;padding:10px 14px;background:#fff2d9;color:#563507;font-size:13px;line-height:1.5}
+#saveNotice button{display:inline-flex;color:inherit;padding:5px 6px;text-decoration:underline}
 #title{font-weight:600}#title svg{width:14px}
 button{transition:background .14s,color .14s,box-shadow .14s}
 button:hover{background:#edf5f1;color:#105e4a}

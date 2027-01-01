@@ -18,12 +18,23 @@ dialog.addEventListener('close',()=>img.close(),{once:true})
 }catch{modal('Cannot open photo','Choose a JPEG, PNG or WebP image under 16 MB.')}}
 function fitPanel(){return '<div class="row quick">'+btn('autoFit','Shrink','Fit to one page','border')+btn('check','ListChecks','Review','border')+'</div>'}
 function review(panel=false){
+if(!$('#error').hidden){
+ const message='Resolve the preview error before checking this resume.'
+ return panel?'<p class=tiny>'+message+'</p>':modal('Review resume',message)
+}
 if(panel&&$('#pdf').disabled)return '<p class=tiny>Waiting for a compiled PDF…</p>'
 if($('#pdf').disabled)return modal('Review resume','Wait for the PDF to compile before reviewing.')
 let notes=[],visible=visibleSections(d)
 if(!d.name.trim())notes.push('Add your name.')
 if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))notes.push('Check your email address.')
 if(!d.phone.trim())notes.push('Consider adding a phone number.')
+const sampleContacts=['name','email','phone','linkedin','github'].filter(k=>d[k].trim()===sample[k])
+if(sampleContacts.length)notes.push('These fields still match the example ('+sampleContacts.join(', ')+'). Replace them with your details.')
+const exampleBullets=new Set(sample.sections.flatMap(s=>s.items.flatMap(a=>a[4]||[])).map(plainText))
+for(const section of visible){
+ if(section.items.some(a=>a[4]?.some(v=>exampleBullets.has(plainText(v)))))
+  notes.push('Review the example bullets still in '+(section.title||'an untitled section')+'.')
+}
 if(!visible.length)notes.push('Add at least one section.')
 if(d.photo&&!d.noPhoto)notes.push('Photo included. Check whether the employer requests a photo-free resume.')
 if(report.overflow)notes.push('Some text may extend beyond the margins. Check long words, dates and links.')
@@ -32,7 +43,7 @@ for(let s of visible){
 if(!s.title.trim()||!s.items.length||s.items.some(a=>!a[0].trim()))notes.push('Check for empty entries in '+(s.title||'an untitled section')+'.')
 if(s.items.some(a=>a[4]?.some(v=>plainText(v).length>220)))notes.push('Consider shortening long bullets in '+s.title+'.')
 }
-const body='<p>'+report.pages+' page(s) · '+(report.text.match(/\S+/g)||[]).length+' words extracted</p><ul>'+notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>'+(notes.length?'':'<p>No issues found in the basic checks.</p>')+'<p class=tiny>These checks cover common omissions and formatting issues. Use Text preview to verify the reading order.</p>'+btn('autoFit','Shrink','Fit to one page','border')
+const body='<p>'+report.pages+(report.pages===1?' page':' pages')+' · '+(report.text.match(/\S+/g)||[]).length+' words extracted</p><ul>'+notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>'+(notes.length?'':'<p>No issues found in the basic checks.</p>')+'<p class=tiny>These checks cover common omissions and formatting issues. Use Text preview to verify the reading order.</p>'+btn('autoFit','Shrink','Fit to one page','border')
 return panel?body:modal('Review resume',body)
 }
 dialog.oncancel=e=>{if(fitting)e.preventDefault()}
@@ -57,11 +68,48 @@ else{update();modal('Still more than one page','Your settings are unchanged. Try
 return true
 }
 const libraryKey='ez.resume.others'
-function others(){try{return JSON.parse(localStorage.getItem(libraryKey)||'[]').map(validate)}catch{return []}}
-function storeOthers(list){try{localStorage.setItem(libraryKey,JSON.stringify(list));return true}catch{modal('Storage full','Save a JSON backup and remove an older resume to free space.');return false}}
-function stash(){return storeOthers([d,...others()])}
+let librarySnapshot=null
+function others(refresh=false){
+ try{
+  const value=localStorage.getItem(libraryKey)
+  if(refresh)librarySnapshot=value
+  if(value!==librarySnapshot){
+   modal('Resume list changed','Reopen My resumes to see the latest files. No changes were made.')
+   return null
+  }
+  return value===null?[]:JSON.parse(value).map(validate)
+ }catch{return null}
+}
+function storeOthers(list,next){
+ try{
+  if(next&&!currentDraft())return false
+  const data=JSON.stringify(list)
+  localStorage.setItem(libraryKey,data)
+  if(next&&!saveDraft(next)){
+   // The second write can fail when storage is full. Keep the selected file in the library.
+   if(librarySnapshot===null)localStorage.removeItem(libraryKey)
+   else localStorage.setItem(libraryKey,librarySnapshot)
+   saveDraft(d)
+   modal('Could not switch resumes','Your current resume is still open. Back up your edits and free some browser storage.')
+   return false
+  }
+  librarySnapshot=data
+  if(next)useResume(next)
+  return true
+ }catch{modal('Could not save','Browser storage is full or unavailable. Save a JSON backup before continuing.');return false}
+}
+function startResume(next){
+ const list=others(true)
+ if(!list)return library()
+ storeOthers([d,...list],next)
+}
 function library(panel=false){
-const body='<div class=library><div class=row><strong class=grow>'+esc(d.title)+'</strong><small>Current</small></div>'+others().map((v,i)=>'<div class=row>'+btn('switch:'+i,'FileText',v.title,'grow')+btn('trash:'+i,'Trash2','','danger','Delete saved resume')+'</div>').join('')+'</div>'+btn('clone','Copy','Duplicate current resume')+btn('blank','FilePlus2','New blank resume')+'<p class=tiny>Stored only in this browser. Export editable JSON for a portable backup.</p>'
+const list=others(true)
+if(!list){
+ const warning='<p>The saved resume list could not be read. It has been left unchanged.</p>'+(librarySnapshot!==null?btn('recoverLibrary','Download','Download original list'):'')
+ return panel?warning:modal('My resumes',warning)
+}
+const body='<div class=library><div class=row><strong class=grow>'+esc(d.title)+'</strong><small>Current</small></div>'+list.map((v,i)=>'<div class=row>'+btn('switch:'+i,'FileText',v.title,'grow')+btn('trash:'+i,'Trash2','','danger','Delete saved resume')+'</div>').join('')+'</div>'+btn('clone','Copy','Duplicate current resume')+btn('blank','FilePlus2','New blank resume')+'<p class=tiny>Stored only in this browser. Export editable JSON for a portable backup.</p>'
 return panel?body:modal('My resumes',body)
 }
 function useResume(next){d=next;past=[];future=[];last='';tab='Content';open=-1;update();$('#form').scrollTop=0}
@@ -75,12 +123,18 @@ case 'theme':setTheme(!document.body.classList.contains('dark'));if(tab==='Setti
 case 'check':return review()
 case 'autoFit':return startFit()
 case 'library':return library()
-case 'clone':if(stash())useResume({...structuredClone(d),title:d.title+' copy'});return
-case 'switch':{let list=others(),next=list[x];if(!next)return;list[x]=d;if(storeOthers(list))useResume(next);return}
-case 'trash':return modal('Delete saved resume?','<p>'+esc(others()[x].title)+'</p>'+btn('erase:'+x,'Trash2','Delete permanently','danger')+btn('library',null,'Cancel'))
-case 'erase':{let list=others();list.splice(+x,1);if(storeOthers(list)){if(tab==='Files')paint();else library()}return}
+case 'clone':return startResume({...structuredClone(d),title:d.title+' copy'})
+case 'switch':case 'trash':case 'erase':{
+ const list=others(),next=list?.[x]
+ if(!next)return
+ if(a==='switch'){list[x]=d;storeOthers(list,next);return}
+ if(a==='trash')return modal('Delete saved resume?','<p>'+esc(next.title)+'</p>'+btn('erase:'+x,'Trash2','Delete permanently','danger')+btn('library',null,'Cancel'))
+ list.splice(+x,1)
+ if(storeOthers(list)){if(tab==='Files')paint();else library()}
+ return
+}
 case 'texImport':return $('#texfile').click()
-case 'loadTex':if(imported&&stash())useResume(imported);return
+case 'loadTex':if(imported)startResume(imported);return
 }
 record()
 if(a==='applyPhoto'){d.photo=$('#crop').toDataURL('image/jpeg',.89).split(',')[1];d.noPhoto=false;d.side=d.side||'Right';d.portraitSize=d.portraitSize||24;dialog.close()}

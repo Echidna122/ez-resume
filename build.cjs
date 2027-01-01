@@ -9,6 +9,16 @@ const files=Object.fromEntries(names.map(name=>[name,read('assets/'+name)]))
 // Retain the mappings for the actual Type 1 fonts shipped with the editor.
 const fonts=new Set(names.filter(n=>n.endsWith('.pfb')).map(n=>n.slice(0,-4)))
 files['pdftex.map']=Buffer.from(files['pdftex.map'].toString().split(/\r?\n/).filter(line=>fonts.has(line.split(/\s+/)[0])).join('\n')+'\n')
+// Only ship Unicode mappings for glyphs encoded in the bundled Type 1 fonts.
+const glyphs=new Set()
+for(const font of fonts){
+ const header=files[font+'.pfb'].toString('latin1').split('currentfile eexec')[0]
+ for(const [,name] of header.matchAll(/dup\s+\d+\s+\/(\S+)\s+put/g))glyphs.add(name)
+}
+files['glyphtounicode.tex']=Buffer.from(code('assets/glyphtounicode.tex').split('\n').filter(line=>{
+ const match=line.match(/^\\pdfglyphtounicode\{([^}]+)\}/)
+ return !match||glyphs.has(match[1])
+}).join('\n'))
 const app=['resume.js','editor.js','app.js','extras.js'].map(code).join('\n')
 const icons={}, lucide=require('lucide')
 for(const k of new Set((app+code('shell.html')).match(/[A-Z][a-zA-Z0-9]+/g))){
@@ -36,7 +46,7 @@ if(web){
  files['latex.fmt']=pack(files['latex.fmt'])
  const scriptPack=(name,data)=>emit(name,'bin',gzipSync(data,{level:9}))
  const index=Object.entries(files).map(([key,value])=>[key,value.length])
- const archive=gzipSync(Buffer.concat(Object.values(files)),{level:9})
+ const archive=gzipSync(Buffer.concat(Object.values(files)),{level:9,memLevel:6})
  const runtime={index,pack:emit('tex','bin',archive),compiler:scriptPack('compiler',compiler),
   pdf:scriptPack('pdf',pdf),renderer:scriptPack('renderer',renderer)}
  if(fs.existsSync('sample/version')&&code('sample/version').trim()===hash(code('resume.js'))){

@@ -68,7 +68,8 @@ async function test(){
  await page.click('[data-act=retry]',{timeout:8000})
  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Compiled')
  console.log('Retry passed')
- const run=await browser.newPage()
+ const context=await browser.newContext()
+ const run=await context.newPage()
  run.setDefaultTimeout(14000)
  run.on('pageerror',e=>{console.error(e.message);process.exitCode=1})
  await run.addInitScript(()=>{
@@ -92,6 +93,46 @@ async function test(){
  const extracted=await run.locator('#plain').textContent()
  console.log('Characters:',extracted.slice(0,135))
  assert.ok(extracted.includes('INR 50,000')&&extracted.includes('C++')&&extracted.includes('R&D')&&extracted.includes('→'))
+ await act('tab:Check')
+ const notes=await run.locator('.checks').innerText()
+ assert.ok(notes.includes('email, phone')&&notes.includes('example bullets'))
+ await act('tab:Content')
+ await run.fill('[data-path=email]','first_last@example.com')
+ await act('open:0')
+ const amount='Saved $50,000 on a $2M budget'
+ const metrics='C# & C++ | <5ms >90% ≤10 ≥5 ≈3× ↑25% ↓5% → data_id'
+ const chars='a_b ~5% ^2 {x} "test" C:\\code β ≠ π ± 10μs'
+ const bullets=run.locator('.rich')
+ await bullets.first().fill(amount)
+ await bullets.first().selectText()
+ await act('mark:italic')
+ await bullets.nth(1).fill(metrics)
+ await bullets.nth(2).fill(chars)
+ await ready()
+ assert.equal(await bullets.first().locator('i').innerText(),amount)
+ await act('tab:Layout')
+ for(const style of ['Modern','Editorial','Compact','Classic']){
+  await act('style:'+style)
+  await ready()
+  const text=await run.locator('#plain').textContent()
+  for(const expected of [amount,metrics,chars,'first_last@example.com']){
+   assert.ok(text.includes(expected),style+' PDF must preserve '+expected)
+  }
+  assert.ok(await run.locator('a[href="mailto:first_last@example.com"]').count())
+ }
+ await act('tab:Content')
+ await bullets.nth(1).fill('90°C | 10m² | CO₂ | 10² | © ® ™ | ½ | ✓ | 30\u2009ms | zero\u200bwidth')
+ await ready()
+ const converted=await run.locator('#plain').textContent()
+ for(const value of ['90°C','10m²','CO₂','10²','30 ms','zerowidth'])assert.ok(converted.includes(value),value)
+ await bullets.nth(1).fill('Unsupported 中')
+ await run.waitForSelector('[data-act=locate]')
+ assert.ok((await run.locator('#error').innerText()).includes('U+4E2D'))
+ await act('removeChar')
+ await ready()
+ assert.equal((await bullets.nth(1).innerText()).trim(),'Unsupported')
+ await act('open:-1')
+ console.log('Currency, punctuation, contact links, units and Unicode recovery passed')
  const total=await run.evaluate(()=>jobs)
  await run.evaluate(()=>{d.title='Changed title';update()})
  await run.waitForTimeout(450)
@@ -150,6 +191,51 @@ async function test(){
  await run.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Offline files removed'))
  assert.equal(await run.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('ezresume-')).length),0)
  console.log('Offline opt-in, disconnected reload, edit, PDF and opt-out passed')
+
+ // A second tab must not replace the current draft with an older copy.
+ await act('close')
+ await act('tab:Content')
+ const other=await context.newPage()
+ await other.goto(url)
+ await other.setViewportSize({width:375,height:812})
+ await fill('Newest draft')
+ await other.fill('[data-path=name]','Independent edits')
+ await other.waitForSelector('#saveNotice',{timeout:3000})
+ assert.equal(await other.evaluate(()=>JSON.parse(localStorage.getItem(key)).name),'Newest draft')
+ const [edits]=await Promise.all([other.waitForEvent('download'),other.click('#saveNotice [data-act=json]')])
+ assert.equal(JSON.parse(fs.readFileSync(await edits.path(),'utf8')).name,'Independent edits')
+ await other.close()
+ await act('tab:Files')
+ await act('clone')
+ await fill('Separate copy')
+ await act('tab:Files')
+ const snapshot=()=>run.evaluate(()=>[localStorage.getItem(key),localStorage.getItem(libraryKey)])
+ const beforeSwitch=await snapshot()
+ // Simulate the second localStorage write failing after a file is selected.
+ await run.evaluate(()=>{
+  const original=Storage.prototype.setItem
+  Storage.prototype.setItem=function(k,v){
+   if(k===key){Storage.prototype.setItem=original;throw new DOMException('Storage full','QuotaExceededError')}
+   return original.call(this,k,v)
+  }
+ })
+ await act('switch:0')
+ assert.ok((await run.locator('dialog').innerText()).includes('Could not switch'))
+ assert.deepEqual(await snapshot(),beforeSwitch)
+ await act('close')
+ await act('switch:0')
+ assert.equal(await run.inputValue('[data-path=name]'),'Newest draft')
+ assert.ok(await run.isDisabled('#undo'))
+ await run.reload()
+ assert.equal(await run.inputValue('[data-path=name]'),'Newest draft')
+ assert.equal(JSON.parse((await snapshot())[1])[0].name,'Separate copy')
+ await run.evaluate(()=>{localStorage.setItem(key,'incomplete');localStorage.setItem(libraryKey,'bad list')})
+ await run.reload()
+ await run.waitForSelector('#saveNotice')
+ await act('tab:Files')
+ assert.ok(await run.locator('[data-act=recoverLibrary]').isVisible())
+ assert.deepEqual(await snapshot(),['incomplete','bad list'])
+ console.log('Tab conflicts, mobile backup, failed switches and damaged storage passed')
 
 
  }finally{await browser.close()}
