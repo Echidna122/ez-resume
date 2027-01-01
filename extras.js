@@ -112,7 +112,7 @@ if(!list){
 const body='<div class=library><div class=row><strong class=grow>'+esc(d.title)+'</strong><small>Current</small></div>'+list.map((v,i)=>'<div class=row>'+btn('switch:'+i,'FileText',v.title,'grow')+btn('trash:'+i,'Trash2','','danger','Delete saved resume')+'</div>').join('')+'</div>'+btn('clone','Copy','Duplicate current resume')+btn('blank','FilePlus2','New blank resume')+'<p class=tiny>Stored only in this browser. Export editable JSON for a portable backup.</p>'
 return panel?body:modal('My resumes',body)
 }
-function useResume(next){d=next;past=[];future=[];last='';tab='Content';open=-1;update();$('#form').scrollTop=0}
+function useResume(next){recentPDFs.length=0;d=next;past=[];future=[];last='';tab='Content';open=-1;update();$('#form').scrollTop=0}
 function setTheme(dark){document.body.classList.toggle('dark',dark);$('#theme').innerHTML=icon(dark?'Sun':'Moon');try{localStorage.setItem('ez.dark',dark?'1':'0')}catch{}}
 try{setTheme(localStorage.getItem('ez.dark')==='1')}catch{}
 let imported

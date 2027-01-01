@@ -144,6 +144,36 @@ async function test(){
  await ready()
  assert.equal(await run.evaluate(()=>jobs),total+1)
  assert.ok((await run.locator('#plain').textContent()).includes('Rapid 59'))
+ // The last few previews are reusable only when both source and image match.
+ await run.evaluate(()=>{record();d.name='Reversible change';update()})
+ await ready()
+ const afterChange=await run.evaluate(()=>jobs)
+ for(const [action,name] of [['undo','Rapid 59'],['redo','Reversible change']]){
+  await act(action);await ready()
+  assert.equal(await run.evaluate(()=>jobs),afterChange)
+  assert.ok((await run.locator('#plain').textContent()).includes(name))
+ }
+ const photo=async color=>{
+  await run.evaluate(color=>{
+   const canvas=document.createElement('canvas')
+   canvas.width=canvas.height=32
+   const ctx=canvas.getContext('2d')
+   ctx.fillStyle=color;ctx.fillRect(0,0,32,32)
+   record();d.photo=canvas.toDataURL('image/jpeg').split(',')[1];update()
+  },color)
+  await ready()
+ }
+ await photo('red')
+ await run.evaluate(()=>{window.redPDF=backup})
+ await photo('blue')
+ assert.equal(await run.evaluate(()=>jobs),afterChange+2)
+ assert.ok(await run.evaluate(()=>backup!==redPDF))
+ await act('undo');await ready()
+ assert.ok(await run.evaluate(()=>backup===redPDF))
+ await act('undo');await ready()
+ assert.equal(await run.evaluate(()=>jobs),afterChange+2)
+ assert.ok(await run.evaluate(()=>!d.photo&&recentPDFs.length===3))
+ console.log('Undo, redo and portrait cache isolation passed')
  // Simulate a slow worker while a stream of later input arrives.
  await run.evaluate(()=>{
   const deliver=worker.onmessage
@@ -205,8 +235,10 @@ async function test(){
  const [edits]=await Promise.all([other.waitForEvent('download'),other.click('#saveNotice [data-act=json]')])
  assert.equal(JSON.parse(fs.readFileSync(await edits.path(),'utf8')).name,'Independent edits')
  await other.close()
+ await ready()
  await act('tab:Files')
  await act('clone')
+ assert.equal(await run.evaluate(()=>recentPDFs.length),0)
  await fill('Separate copy')
  await act('tab:Files')
  const snapshot=()=>run.evaluate(()=>[localStorage.getItem(key),localStorage.getItem(libraryKey)])

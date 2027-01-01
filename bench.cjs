@@ -39,8 +39,30 @@ const server=http.createServer((req,res)=>{
  document.querySelector('#title').click();document.querySelector('dialog').close()
  d.title='New title';update()
  await delay(1100)
- return {load,first:measure.shift(),warm:measure,worker:times.slice(1,8),renameJobs:times.length-count}
+ const renameJobs=times.length-count
+ const settled=async()=>{
+  const start=performance.now()
+  while(fitting||document.querySelector('#pdf').disabled){
+   if(performance.now()-start>15000||!document.querySelector('#error').hidden)throw Error('Preview did not settle')
+   await delay(5)
+  }
+ }
+ // Record the last edit as a separate undo step even on a very fast device.
+ record();d.name='Reversible change';update();await settled()
+ const beforeUndo=times.length,undoStart=performance.now()
+ document.querySelector('#undo').click();await settled()
+ const undo=Math.round(performance.now()-undoStart),undoJobs=times.length-beforeUndo
+ if(!report.text.includes('Alex Morgan 7'))throw Error('Stale preview after undo')
+ d.sections[0].items.push(structuredClone(d.sections[0].items[0]))
+ d.size=12;d.margin=20;update();await settled()
+ if(report.pages!==2)throw Error('Expected two pages before fitting')
+ const beforeFit=times.length,fitStart=performance.now()
+ startFit();await settled()
+ if(report.pages!==1)throw Error('Failed to fit resume')
+ const fit=Math.round(performance.now()-fitStart),fitJobs=times.length-beforeFit
+ return {load,first:measure.shift(),warm:measure,worker:times.slice(1,8),renameJobs,undo,undoJobs,fit,fitJobs}
  })
+ assert.equal(r.renameJobs,0)
  console.log(JSON.stringify(r))
  }finally{await b.close()}
 })().catch(e=>{console.log(e.message);process.exitCode=1}).finally(()=>server.close())

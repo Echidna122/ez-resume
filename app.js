@@ -188,6 +188,15 @@ const blobURL=code=>URL.createObjectURL(new Blob([code],{type:'text/javascript'}
 let worker,lib,timer,version=0,ratio=1.294,exampleActive=false,waiting=false,pendingPDF=false
 let port,pdfEngine,active=0,nextJob=null,previous=null,recoveries=0,lastTyped=0,statusTimer
 const scripts=new Map()
+// Short-lived undo/redo history. Never persist PDF content or reuse it across files.
+const recentPDFs=[]
+function rememberPDF(job,pdf,overflow){
+ if(!job||pdf.byteLength>1024*1024)return
+ const {source,photo}=job
+ if(recentPDFs.some(item=>item.source===source&&item.photo===photo))return
+ recentPDFs.unshift({source,photo,pdf,overflow})
+ if(recentPDFs.length>3)recentPDFs.pop()
+}
 async function scriptURL(key){
  if(!scripts.has(key)){
   const task=(async()=>{
@@ -237,8 +246,15 @@ function unavailable(reason){
 async function compileCurrent(job){
  if(job.id!==version)return
  if(active){nextJob=job;return}
- const {id,source,photo}=job
+ const {id,source,photo,force}=job
  active=id
+ if(!force&&!fitting){
+  const hit=recentPDFs.find(item=>item.source===source&&item.photo===photo)
+  if(hit){
+   armWatch(id,16000)
+   return onResult({data:{id,pdf:hit.pdf,overflow:hit.overflow}})
+  }
+ }
  let archive,first=!worker
  armWatch(id,runtime&&first?45000:16000)
  try{
@@ -251,8 +267,15 @@ async function compileCurrent(job){
    worker.onmessage=onResult
    if(runtime)archive={pack:new URL(runtime.pack,location.href).href,index:runtime.index}
   }
-  worker.postMessage({source,assets:first?assets:null,id,photo,archive})
- }catch(e){if(active===id)unavailable(e)}
+  worker.postMessage({source,assets:first?assets:null,id,photo,archive,fit:!!fitting})
+ }catch(e){if(active===id)loadFailed(id,e)}
+}
+function loadFailed(id,error){
+ if(id===version)return unavailable(error)
+ // A failed initialization must not throw away a newer edit or its debounce timer.
+ if(worker){worker.onmessage=null;worker.onerror=null;worker.terminate();worker=null}
+ lib=null
+ finishJob(id)
 }
 function finishJob(id){
  if(active!==id)return
@@ -318,16 +341,22 @@ function schedule(force=false,typing=false){
  issue=null
  if(!fitting&&badCharacter())return explainFailure('unsupported')
  if(source.length>160000)return explainFailure('long')
- const job={source,photo,id}
+ const job={source,photo,id,force}
  previous=job
  if(runtime?.sample&&!force&&JSON.stringify(d)===JSON.stringify(sample))return showExample()
  if(runtime&&!force&&!worker&&matchMedia('(max-width:760px)').matches&&!document.body.classList.contains('full')&&tab!=='Check'){
   waiting=true;$('#pdf').disabled=false;$('#status').textContent='Preview ready to load';return
  }
+ const previewPending=$('#pdf').disabled
  $('#pdf').disabled=true;document.querySelector('[data-act=exports]').disabled=true
  if(tab==='Check')renderPanel('')
  const now=performance.now()
- const delay=typing&&!force?(now-lastTyped<180?280:150):0
+ // Start loading only after a real edit. Mobile still waits for an explicit preview.
+ if(runtime&&!worker){
+  scriptURL('compiler').catch(()=>{})
+  pdfLibrary().catch(()=>{})
+ }
+ const delay=typing&&!force?(previewPending&&lastTyped&&now-lastTyped<220?200:75):0
  if(typing)lastTyped=now
  statusTimer=setTimeout(()=>{
   $('#status').textContent=runtime&&!worker?'Loading LaTeX…':'Updating preview…'
@@ -363,11 +392,12 @@ function pageText(items){
  }
  return line
 }
-async function processPDF({pdf,error,id,overflow,loadError}){
-if(loadError)return unavailable(loadError)
+async function processPDF({pdf,error,id,overflow,loadError,pageCount}){
+if(loadError)return loadFailed(id,loadError)
 if(id!==version)return
 try{
 if(error)throw Error(error)
+if(fitting&&pageCount>1){continueFit(pageCount);return}
 let pdfjs
 try{pdfjs=await pdfLibrary()}catch(e){if(id===version)unavailable(e);return}
 if(id!==version)return
@@ -379,8 +409,7 @@ if(runtime&&!pdfEngine){
 let doc=await pdfjs.getDocument({data:pdf.slice(),worker:pdfEngine,isEvalSupported:false}).promise
 if(id!==version){await doc.destroy();return}
 if(doc.numPages>24){await doc.destroy();if(fitting){d=fitting.original;fitting=null;dialog.close();paint()}return explainFailure('long')}
-if(fitting)previous=null
-if(continueFit(doc.numPages)){await doc.destroy();return}
+if(fitting&&doc.numPages>1){await doc.destroy();continueFit(doc.numPages);return}
 let pages=[],textPages=[],pageLinks=[]
 const scale=Math.min(2.6,Math.max(1.4,window.innerWidth<760?1.6:2.25),Math.sqrt(30000000/(520000*doc.numPages)))
 try{for(let n=1;n<=doc.numPages;n++){
@@ -390,6 +419,10 @@ const text=await page.getTextContent()
 textPages.push(pageText(text.items));await page.render({canvasContext:c.getContext('2d'),viewport}).promise;const links=await annotations(page,viewport);pageLinks.push(links);pages.push(previewPage(c,links));page.cleanup()
 }}finally{await doc.destroy()}
 if(id!==version)return
+rememberPDF(previous,pdf,overflow)
+// Commit a successful trial only after the exact PDF has rendered. Its job is
+// already current, so update() saves the layout without compiling it again.
+if(fitting)continueFit(1)
 report={overflow,links:pageLinks[0],pages:pages.length,text:textPages.join('\n')};$('#plain').innerHTML=textPages.map((v,i)=>'<strong>Page '+(i+1)+'</strong><pre>'+esc(v)+'</pre>').join('')
 clearTimeout(statusTimer);recoveries=0;$('#pages').querySelectorAll('canvas').forEach(c=>{c.width=c.height=0});$('#pages').replaceChildren(...pages);resize();backup=pdf;waiting=false;$('.dot').style.background='';$('#pdf').disabled=false;document.querySelector('[data-act=exports]').disabled=false;$('#status').textContent='Compiled';$('#words').textContent=(report.text.match(/\S+/g)||[]).length+' words';$('#paper').textContent=d.paper;if(tab==='Check')renderPanel('');$('#count').textContent=pages.length+(pages.length===1?' page':' pages');if(pendingPDF){pendingPDF=false;savePDF()}
 }catch(e){if(id===version){if(runtime&&/worker|fetch|import/i.test(String(e)))return unavailable(e);if(fitting){d=fitting.original;fitting=null;dialog.close();update()}else fail(e)}}}
